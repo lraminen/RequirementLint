@@ -183,7 +183,7 @@ This component uses spaCy's English tokenization rules. Tokenization alone does 
 
 ## Check vague wording
 
-Rule `RL001` detects `quickly`, `user-friendly`, and `efficiently`, ignoring letter case. Each finding contains the original phrase, source line number, character range, explanation, and an improvement suggestion.
+Rule `RL001` detects `quickly`, `user-friendly`, `efficiently`, `seamlessly`, `robust`, `highly reliable`, and `state-of-the-art`, ignoring letter case. Each finding contains the original phrase, source line number, character range, explanation, and an improvement suggestion.
 
 ```python
 from requirementlint import check_vague_wording, parse_requirements
@@ -210,7 +210,7 @@ Finding offsets are zero-based positions within the original line. The end posit
 
 - This is a small phrase-based rule, not a semantic assessment. It does not detect every form of ambiguity or infer whether nearby text already defines a measurable target.
 - Paired straight or curly double quotes mark literal text to skip, avoiding warnings on labels such as `"Quickly"`. This heuristic also skips whole requirements enclosed in those quotes. Single quotes, escaped quotes, and nested quotations are not handled specially.
-- `RL001` supports only the three listed spellings. The separate `RL003` check covers selected fast-loading and low-latency statements.
+- `RL001` supports only the seven listed spellings. The separate `RL003` check covers selected fast-loading and low-latency statements.
 - Suggestions ask for stakeholder-defined criteria; they do not invent thresholds or rewrite requirements.
 
 ## Check imprecise quantities
@@ -239,6 +239,31 @@ The app tokenizes each requirement internally and passes the tokens to this rule
 | Process many requests quickly. | `many` from RL002, plus `quickly` from RL001 |
 
 This is a token-based lexical rule, not grammatical or semantic analysis. It can flag uses such as `as many as 100 users` or `many-to-many relationships` even though their meaning may be precise. A numeric requirement receiving no warning has not been validated for completeness. Quoted prose is skipped, and single, nested, or escaped quotes are not handled specially.
+
+## Check imprecise quantity phrases
+
+Rule `RL004` flags the multi-word quantity phrases `large volume`, `high capacity`, and `significant amount`, including their plurals (`large volumes`, `high capacities`, `significant amounts`), ignoring letter case. It complements `RL002`: that rule matches single tokens, while `RL004` matches these short phrases. Matches inside paired straight or curly double quotes are skipped using the same heuristic as `RL001`.
+
+```python
+from requirementlint import check_imprecise_quantity_phrases, parse_requirements
+
+for requirement in parse_requirements("The system must process a large volume of records."):
+    for finding in check_imprecise_quantity_phrases(requirement):
+        print(finding.phrase, finding.explanation)
+```
+
+Suggestions request an exact capacity, throughput, or volume target and the conditions under which it is measured, without choosing thresholds automatically.
+
+| Input | Expected quantity-phrase finding |
+| --- | --- |
+| The system must process a large volume of records. | `large volume` |
+| The service should support high capacity. | `high capacity` |
+| The report contains a significant amount of data. | `significant amount` |
+| The archive stores large volumes of logs. | `large volumes` |
+| Support 100 concurrent users. | None |
+| Display the label "large volume". | None |
+
+This is a phrase-based lexical rule, not grammatical or semantic analysis. It does not infer whether nearby text already defines a measurable limit. Quoted prose is skipped, and single, nested, or escaped quotes are not handled specially. A numeric requirement receiving no warning has not been validated for completeness.
 
 ## Check performance wording
 
