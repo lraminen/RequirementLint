@@ -12,7 +12,7 @@ See [example requirements](docs/examples.md) for the proposed warnings and expec
 
 ## Setup
 
-Requires Python 3.10 or newer; tested with standard CPython 3.15 on Windows. Python 3.15 needs spaCy 3.8.21 and scikit-learn 1.10.0; the older 3.8.16 / 1.7.2 pins have no 3.15 wheels. On Windows, use a standard Windows Python installation rather than MSYS2 Python for compatibility with spaCy's prebuilt packages. Run commands from the repository root.
+Requires Python 3.12 to 3.15; tested with standard CPython 3.15 on Windows. Python 3.15 needs spaCy 3.8.21 and scikit-learn 1.10.0; the older 3.8.16 / 1.7.2 pins have no 3.15 wheels. On Windows, use a standard Windows Python installation rather than MSYS2 Python for compatibility with spaCy's prebuilt packages. Run commands from the repository root.
 
 Create an isolated environment and install dependencies:
 
@@ -294,7 +294,7 @@ Exit `0` means no findings, `1` means at least one finding, and `2` means a tool
 
 ## GitHub Actions
 
-`.github/workflows/ci.yml` installs on Python 3.15, trains the local classifier, runs `python -m unittest discover -s tests -v`, and runs the CLI on `requirements-sample.txt`. The lint job requires exit `1` and exactly four findings with the expected line numbers, offsets and rule IDs. E01–E04 must trigger RL001, RL001, RL002 and RL003 in order. E05–E08 must stay clear. A classifier fallback cannot replace a missing rule.
+`.github/workflows/ci.yml` installs on Python 3.12 and 3.15, trains the local classifier, runs `python -m unittest discover -s tests -v` on both versions, and runs the CLI on `requirements-sample.txt` on Python 3.15. The lint job requires exit `1` and exactly four findings with the expected line numbers, offsets and rule IDs. E01–E04 must trigger RL001, RL001, RL002 and RL003 in order. E05–E08 must stay clear. A classifier fallback cannot replace a missing rule.
 
 ## Features and scope
 
