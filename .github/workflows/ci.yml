@@ -70,3 +70,42 @@ jobs:
           requirements-sample.txt:4:40:51:RL003
           EOF
           echo "Vague sample produced expected findings (exit 1)."
+
+  spec-scan:
+    name: Pre-lint sample spec repo
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.15"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Assert CLI flags samples/spec-repo
+        # Exit 1 (findings) is required for this fixture; the job succeeds.
+        # Exit 2 (tool/setup error) fails the workflow.
+        # Exit 0 (no findings) fails the workflow — the gate did not fire.
+        run: |
+          tmp_out="$(mktemp)"
+          trap 'rm -f "${tmp_out}"' EXIT
+          set +e
+          python -m requirementlint --rules-only samples/spec-repo > "${tmp_out}"
+          status=$?
+          set -e
+          cat "${tmp_out}"
+          echo "CLI exit code: ${status}"
+          if [ "${status}" -eq 2 ]; then
+            echo "CLI tool or setup error (exit 2)."
+            exit 2
+          fi
+          if [ "${status}" -ne 1 ]; then
+            echo "Expected exit 1 on samples/spec-repo, got ${status}."
+            exit 1
+          fi
+          diff -u - <(cut -d: -f1-5 "${tmp_out}" | tr -d '\r') <<'EOF'
+          samples/spec-repo/features/lists.md:5:2:12:RL001
+          samples/spec-repo/performance/load.md:4:0:4:RL003
+          EOF
+          echo "Sample spec repo produced expected findings (exit 1)."
