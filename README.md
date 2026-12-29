@@ -1,6 +1,8 @@
 # RequirementLint
 
-RequirementLint checks English software requirements for wording that's hard to test. After installation, it runs offline on your computer. No API key or paid service is needed.
+RequirementLint is a command-line tool for checking English software requirements locally and in continuous integration (CI). It flags wording that's hard to test. After installation, it runs offline without an API key or paid service.
+
+**Start with the rules-only command below.** It needs no trained model. The optional Streamlit app lets you paste requirements into a browser and review highlighted phrases.
 
 > **Original** — The application should load **quickly**.
 >
@@ -58,7 +60,7 @@ The built-in rules flag vague wording, unclear quantities and missing time limit
 
 The model learns from [sample requirements](data/README.md) and can flag a whole line for review when the rules find no specific phrase. [How the model works and where it can go wrong](docs/model-notes.md).
 
-Train it once, then remove `--rules-only` from the file command. The app uses the saved model automatically. Without a model, the app still runs the built-in rules.
+Train it once, then remove `--rules-only` from the file command. The default CLI requires a trained model and returns `1` for either a rule finding or a model-only warning. The app uses a saved model when available and otherwise runs the built-in rules.
 
 ## Command-line reference
 
@@ -70,9 +72,15 @@ Train it once, then remove `--rules-only` from the file command. The app uses th
 
 To read piped text, use `-` in place of the file path or omit the path. Both files and piped input use UTF-8. The tool ignores a leading byte order mark (BOM).
 
-## GitHub Actions
+## Which checks should block a build?
 
-On every push and pull request, [GitHub Actions](.github/workflows/ci.yml) runs the tests on Python 3.12 and 3.15. It also trains the model and checks the sample file on Python 3.15. That check requires exit code `1` and exactly four warnings with the expected rule IDs and positions.
+**For your own requirements, use `--rules-only` as the required CI check.** Pass on `0`, block on findings (`1`) and fail on tool errors (`2`). Use the model for optional review. [CI and model setup](docs/ci-guide.md) explains why.
+
+This repository's [GitHub Actions workflow](.github/workflows/ci.yml) tests the checker itself. It expects four warnings from the deliberately vague sample, so exit `1` is correct for that test.
+
+## Contributing
+
+See [how to propose a rule or report a false positive](CONTRIBUTING.md).
 
 ## Thanks
 

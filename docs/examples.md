@@ -1,34 +1,35 @@
 # Requirement analysis examples
 
-These hand-written examples specify the intended behavior of the planned checks. They illustrate ambiguous wording, measurable requirements, and potential false positives. They are not an evaluation dataset or measured results.
+These examples define what the built-in rules should flag. A model-only warning can still ask for review on a line marked **None**. See [how to resolve a mismatch](../CONTRIBUTING.md#when-examples-and-tests-disagree).
 
-The current `RL001` rule covers E01, E02, and E09–E12, and skips the double-quoted label in E08. The token-based `RL002` rule covers E03. `RL003` covers selected performance phrases, including E04. `RL004` covers E13. See the README for supported phrases and limitations.
+## Rules at a glance
 
-## Initial warning categories
-
-| Category                     | What it means                                        | What the tool should ask for                   |
-| ---------------------------- | ---------------------------------------------------- | ---------------------------------------------- |
-| Vague wording                | A subjective description such as "user-friendly" or "robust" | An observable outcome or acceptance test       |
-| Imprecise quantity           | A quantity such as "many" or "large volume" with no clear amount | A count, range, or other explicit limit        |
-| Missing performance criteria | A performance claim without enough measurable detail | A metric, target, and relevant test conditions |
+| Rule | What it checks | What to specify |
+| --- | --- | --- |
+| RL001 | Vague wording such as “quickly” or “user-friendly” | An observable outcome or acceptance test |
+| RL002 | Quantity words such as “many”, “several” or “few” | A count or range |
+| RL003 | Speed claims such as “load fast” or “low latency” without an attached upper time limit | The time limit and test conditions |
+| RL004 | Quantity phrases such as “large volume” or “high capacity” | A measurable amount, capacity or throughput |
 
 ## Examples and expected results
 
-| ID  | Requirement                                                                            | Expected review finding                                                                                                                 |
-| --- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| E01 | The application should load quickly.                                                   | Highlight "quickly" as vague wording. Ask for a loading-time target and test conditions.                                                |
-| E02 | The interface must be user-friendly.                                                   | Highlight "user-friendly". Ask which task users must complete and how success will be assessed.                                         |
-| E03 | The application should support many users.                                             | Highlight "many" as an imprecise quantity. Ask how many users and whether they are concurrent.                                          |
-| E04 | The system should process requests with low latency.                                   | Flag the missing latency target and workload conditions.                                                                                |
-| E05 | Under workload W1, at least 95% of dashboard loads must finish within 2 seconds.       | No warning from the initial wording checks. A reviewer must still verify that W1 is defined and the target is appropriate.              |
-| E06 | The system must support 100 concurrent users under workload W1.                        | No imprecise-quantity warning. Other acceptance criteria may still be needed.                                                           |
-| E07 | When the user selects Cancel, the system must close the dialog without saving changes. | No warning from the initial checks. An observable behavior can be testable without a numeric target.                                    |
-| E08 | The system must display the label "Quickly" on the shortcut button.                    | No vague-wording warning is intended for the quoted label. This case tests a potential false positive in keyword matching. |
-| E09 | The checkout must complete seamlessly.                                                 | Highlight "seamlessly" as vague wording. Ask for the workflow, expected result, and conditions that demonstrate success. |
-| E10 | The service must remain robust during peak traffic.                                    | Highlight "robust". Ask for operating conditions, failure modes, and acceptable performance under those conditions. |
-| E11 | The platform must be highly reliable.                                                  | Highlight "highly reliable". Ask for a reliability target such as uptime or error rate and the measurement conditions. |
-| E12 | The search ranking must use state-of-the-art models.                                   | Highlight "state-of-the-art". Ask for a measurable target such as latency, throughput, accuracy, or availability. |
-| E13 | The system must process a large volume of records.                                     | Highlight "large volume" as an imprecise quantity phrase (RL004). Ask for an exact capacity, throughput, or volume target and measurement conditions. |
+The [example test](../tests/test_documented_examples.py) checks the rule and exact phrase in each row. **None** means no built-in rule should fire. E01–E08 also form the [CI sample](../requirements-sample.txt).
+
+| ID | Requirement | Rule | Phrase | Review notes |
+| --- | --- | --- | --- | --- |
+| E01 | The application should load quickly. | RL001 | quickly | Ask for a loading-time target and test conditions. |
+| E02 | The interface must be user-friendly. | RL001 | user-friendly | Ask which task users must complete and how success will be assessed. |
+| E03 | The application should support many users. | RL002 | many | Ask how many users and whether they are concurrent. |
+| E04 | The system should process requests with low latency. | RL003 | low latency | Ask for a latency target and workload conditions. |
+| E05 | Under workload W1, at least 95% of dashboard loads must finish within 2 seconds. | None | — | A reviewer must still verify that W1 is defined and the target is appropriate. |
+| E06 | The system must support 100 concurrent users under workload W1. | None | — | Other acceptance criteria may still be needed. |
+| E07 | When the user selects Cancel, the system must close the dialog without saving changes. | None | — | Observable behavior can be testable without a numeric target. |
+| E08 | The system must display the label "Quickly" on the shortcut button. | None | — | The quoted label is literal text. |
+| E09 | The checkout must complete seamlessly. | RL001 | seamlessly | Ask for the workflow, expected result and conditions that demonstrate success. |
+| E10 | The service must remain robust during peak traffic. | RL001 | robust | Ask for operating conditions, failure modes and acceptable performance under those conditions. |
+| E11 | The platform must be highly reliable. | RL001 | highly reliable | Ask for a reliability target such as uptime or error rate and its measurement conditions. |
+| E12 | The search ranking must use state-of-the-art models. | RL001 | state-of-the-art | Ask for a measurable target such as latency, throughput, accuracy or availability. |
+| E13 | The system must process a large volume of records. | RL004 | large volume | Ask for a capacity or volume target and measurement conditions. |
 
 `RL003` does not repeat the `quickly` finding handled by `RL001`.
 
