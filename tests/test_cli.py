@@ -1,6 +1,6 @@
 """Table-driven checks for the offline requirements CLI."""
 
-from io import StringIO
+from io import BytesIO, StringIO
 from pathlib import Path
 import runpy
 from tempfile import NamedTemporaryFile, TemporaryDirectory
@@ -16,6 +16,7 @@ from requirementlint.cli import (
     format_finding,
     lint_text,
     main,
+    read_input,
 )
 from requirementlint.parser import Requirement
 
@@ -158,16 +159,24 @@ class CliExitCodeTests(unittest.TestCase):
             ["vague", "vague", "vague", "clear", "clear", "clear"],
         )
 
-    def _run_main(self, path: str, stdin: str | None = None) -> tuple[int, str, str]:
+    def _run_main(
+        self,
+        path: str,
+        stdin: str | None = None,
+        stdin_bytes: bytes | None = None,
+    ) -> tuple[int, str, str]:
         with TemporaryDirectory() as directory:
             model_path = Path(directory) / "requirement_classifier.joblib"
             joblib.dump(self.model, model_path)
-            stdin_patch = mock.patch("sys.stdin", StringIO("" if stdin is None else stdin))
+            if stdin_bytes is None:
+                stdin_bytes = ("" if stdin is None else stdin).encode("utf-8")
+            stdin_stream = mock.Mock()
+            stdin_stream.buffer = BytesIO(stdin_bytes)
             stdout = StringIO()
             stderr = StringIO()
             with (
                 mock.patch("requirementlint.classifier.MODEL_PATH", model_path),
-                stdin_patch,
+                mock.patch("sys.stdin", stdin_stream),
                 mock.patch("sys.stdout", stdout),
                 mock.patch("sys.stderr", stderr),
             ):
@@ -252,6 +261,47 @@ class CliExitCodeTests(unittest.TestCase):
         self.assertEqual(stdout, "")
         self.assertEqual(stderr, "")
 
+    def test_bom_file_and_stdin_bytes_match_plain_file_findings(self):
+        text = "Café menus must load quickly.\n"
+        plain = text.encode("utf-8")
+        bom = b"\xef\xbb\xbf" + plain
+        with NamedTemporaryFile("wb", suffix=".txt", delete=False) as handle:
+            handle.write(plain)
+            plain_path = handle.name
+        with NamedTemporaryFile("wb", suffix=".txt", delete=False) as handle:
+            handle.write(bom)
+            bom_path = handle.name
+        try:
+            file_code, file_out, file_err = self._run_main(plain_path)
+            bom_code, bom_out, bom_err = self._run_main(bom_path)
+            stdin_code, stdin_out, stdin_err = self._run_main("-", stdin_bytes=plain)
+            stdin_bom_code, stdin_bom_out, stdin_bom_err = self._run_main(
+                "-", stdin_bytes=bom
+            )
+        finally:
+            Path(plain_path).unlink()
+            Path(bom_path).unlink()
+        self.assertEqual(file_err, "")
+        self.assertEqual(bom_err, "")
+        self.assertEqual(stdin_err, "")
+        self.assertEqual(stdin_bom_err, "")
+        self.assertEqual((file_code, file_out), (bom_code, bom_out))
+        self.assertEqual((file_code, file_out), (stdin_code, stdin_out))
+        self.assertEqual((file_code, file_out), (stdin_bom_code, stdin_bom_out))
+        start = "Café menus must load quickly.".index("quickly")
+        self.assertIn(f"1:{start}:{start + len('quickly')}:RL001:", file_out)
+
+    def test_curly_quoted_label_stdin_bytes_exit_0_when_classifier_is_clear(self):
+        text = "The system must display the label “Quickly” on the shortcut button.\n"
+        with mock.patch(
+            "requirementlint.classifier.explain_predictions",
+            return_value=[_clear_model()],
+        ):
+            code, stdout, stderr = self._run_main("-", stdin_bytes=text.encode("utf-8"))
+        self.assertEqual(code, 0)
+        self.assertEqual(stdout, "")
+        self.assertEqual(stderr, "")
+
     def test_import_failure_exits_2_before_cli_starts(self):
         stderr = StringIO()
         with (
@@ -282,7 +332,9 @@ class CliExitCodeTests(unittest.TestCase):
                 self.subTest(method=method),
                 mock.patch("requirementlint.classifier.MODEL_PATH", Path(__file__)),
                 mock.patch("requirementlint.classifier.load_model", return_value=self.model),
-                mock.patch("sys.stdin", StringIO("The application should load quickly.\n")),
+                mock.patch("sys.stdin", mock.Mock(buffer=BytesIO(
+                    "The application should load quickly.\n".encode("utf-8")
+                ))),
                 mock.patch("sys.stdout", failing_stdout),
                 mock.patch("sys.stderr", stderr),
             ):
@@ -305,6 +357,48 @@ class CliExitCodeTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 0)
         self.assertIn("usage:", stdout.getvalue())
         self.assertEqual(stderr.getvalue(), "")
+
+
+class ReadInputEncodingTests(unittest.TestCase):
+    def test_file_utf8_bom_matches_plain_utf8(self):
+        text = "The application should load quickly.\n"
+        with NamedTemporaryFile("wb", suffix=".txt", delete=False) as handle:
+            handle.write(b"\xef\xbb\xbf" + text.encode("utf-8"))
+            bom_path = handle.name
+        with NamedTemporaryFile("wb", suffix=".txt", delete=False) as handle:
+            handle.write(text.encode("utf-8"))
+            plain_path = handle.name
+        try:
+            bom_text = read_input(bom_path)
+            plain_text = read_input(plain_path)
+        finally:
+            Path(bom_path).unlink()
+            Path(plain_path).unlink()
+        self.assertEqual(bom_text, plain_text)
+        self.assertEqual(bom_text, text)
+        self.assertFalse(bom_text.startswith("\ufeff"))
+
+    def test_stdin_decodes_non_ascii_utf8_bytes_not_stringio(self):
+        text = "Café menus must load quickly.\n"
+        payload = text.encode("utf-8")
+        self.assertIn(b"\xc3\xa9", payload)
+        with mock.patch("sys.stdin", mock.Mock(buffer=BytesIO(payload))):
+            self.assertEqual(read_input("-"), text)
+
+    def test_stdin_bom_bytes_match_file(self):
+        text = "Café menus must load quickly.\n"
+        payload = b"\xef\xbb\xbf" + text.encode("utf-8")
+        with NamedTemporaryFile("wb", suffix=".txt", delete=False) as handle:
+            handle.write(payload)
+            path = handle.name
+        try:
+            with mock.patch("sys.stdin", mock.Mock(buffer=BytesIO(payload))):
+                from_stdin = read_input("-")
+            from_file = read_input(path)
+        finally:
+            Path(path).unlink()
+        self.assertEqual(from_stdin, from_file)
+        self.assertEqual(from_stdin, text)
 
 
 class SampleFileTests(unittest.TestCase):
