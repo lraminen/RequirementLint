@@ -96,11 +96,11 @@ def format_finding(finding: Finding) -> str:
 
 def read_input(path: str) -> str:
     if path == "-":
-        return sys.stdin.read()
+        return sys.stdin.buffer.read().decode("utf-8-sig")
     file_path = Path(path)
     if not file_path.is_file():
         raise FileNotFoundError(f"requirements file not found: {file_path}")
-    return file_path.read_text(encoding="utf-8")
+    return file_path.read_text(encoding="utf-8-sig")
 
 
 def build_parser() -> argparse.ArgumentParser:
