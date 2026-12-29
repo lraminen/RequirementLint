@@ -1,0 +1,61 @@
+# Offline CI pre-lint for English software requirements.
+# requirements-sample.txt is a failing fixture (E01–E04 flag; E05–E08 do not).
+# The lint job is the gate: a tests-only workflow would not count.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.15"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Train local classifier
+        run: python train_model.py
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+  lint:
+    name: Pre-lint vague sample
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.15"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Train local classifier
+        run: python train_model.py
+      - name: Assert CLI flags requirements-sample.txt
+        # Exit 1 (findings) is required for this fixture; the job succeeds.
+        # Exit 2 (tool/setup error) fails the workflow.
+        # Exit 0 (no findings) fails the workflow — the gate did not fire.
+        run: |
+          set +e
+          python -m requirementlint requirements-sample.txt
+          status=$?
+          set -e
+          echo "CLI exit code: ${status}"
+          if [ "${status}" -eq 2 ]; then
+            echo "CLI tool or setup error (exit 2)."
+            exit 2
+          fi
+          if [ "${status}" -eq 1 ]; then
+            echo "Vague sample produced findings (exit 1), as expected."
+            exit 0
+          fi
+          echo "Expected exit 1 on requirements-sample.txt, got ${status}."
+          exit 1

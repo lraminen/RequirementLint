@@ -1,0 +1,8 @@
+The application should load quickly.
+The interface must be user-friendly.
+The application should support many users.
+The system should process requests with low latency.
+Under workload W1, at least 95% of dashboard loads must finish within 2 seconds.
+The system must support 100 concurrent users under workload W1.
+When the user selects Cancel, the system must close the dialog without saving changes.
+The system must display the label "Quickly" on the shortcut button.

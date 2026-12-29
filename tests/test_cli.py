@@ -1,0 +1,277 @@
+"""Table-driven checks for the offline requirements CLI."""
+
+from io import StringIO
+from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+from unittest import mock
+import unittest
+
+import joblib
+
+from requirementlint.classifier import PROJECT_ROOT, PredictionExplanation, create_pipeline
+from requirementlint.cli import (
+    CLASSIFIER_RULE_ID,
+    collect_rule_findings,
+    format_finding,
+    lint_text,
+    main,
+)
+from requirementlint.parser import Requirement
+
+
+def _clear_model() -> PredictionExplanation:
+    return PredictionExplanation(
+        label="clear",
+        contributions=[],
+        intercept=0.0,
+        remaining_contribution=0.0,
+        decision_score=0.0,
+        known_feature_count=1,
+    )
+
+
+def _vague_model() -> PredictionExplanation:
+    return PredictionExplanation(
+        label="vague",
+        contributions=[],
+        intercept=1.0,
+        remaining_contribution=0.0,
+        decision_score=1.0,
+        known_feature_count=1,
+    )
+
+
+class RuleFindingTests(unittest.TestCase):
+    def test_sample_and_verify_cases_keep_rule_ids_offsets_and_explanations(self):
+        cases = (
+            (
+                "The application should load quickly.",
+                [("RL001", "quickly", "time limit")],
+            ),
+            (
+                "The interface must be user-friendly.",
+                [("RL001", "user-friendly", "user task")],
+            ),
+            (
+                "The application should support many users.",
+                [("RL002", "many", "concurrent")],
+            ),
+            (
+                "The system should process requests with low latency.",
+                [("RL003", "low latency", "maximum latency")],
+            ),
+            (
+                "Under workload W1, at least 95% of dashboard loads must finish within 2 seconds.",
+                [],
+            ),
+            (
+                "The system must support 100 concurrent users under workload W1.",
+                [],
+            ),
+            (
+                "When the user selects Cancel, the system must close the dialog without saving changes.",
+                [],
+            ),
+            (
+                'The system must display the label "Quickly" on the shortcut button.',
+                [],
+            ),
+            (
+                "The page should load fast for 100 concurrent users.",
+                [("RL003", "fast", "loading time")],
+            ),
+            (
+                'The system must display the label “Quickly” on the shortcut button.',
+                [],
+            ),
+        )
+        for text, expected in cases:
+            with self.subTest(text=text):
+                findings = collect_rule_findings(Requirement(text, 1))
+                self.assertEqual(len(findings), len(expected))
+                for finding, (rule_id, phrase, detail) in zip(findings, expected):
+                    self.assertEqual(finding.rule_id, rule_id)
+                    self.assertEqual(finding.phrase, phrase)
+                    self.assertEqual(text[finding.start:finding.end], phrase)
+                    self.assertEqual(finding.line_number, 1)
+                    self.assertTrue(finding.explanation)
+                    self.assertIn(detail, finding.explanation + finding.suggestion)
+                    self.assertIn(rule_id, format_finding(finding))
+                    self.assertIn(f"{finding.start}:{finding.end}", format_finding(finding))
+                    self.assertIn(finding.explanation, format_finding(finding))
+
+    def test_quoted_labels_stay_unflagged(self):
+        for label in ('"Quickly"', '“Quickly”', '"load fast"'):
+            with self.subTest(label=label):
+                text = f"The system must display the label {label} on the shortcut button."
+                self.assertEqual(collect_rule_findings(Requirement(text, 1)), [])
+
+    def test_blank_lines_are_skipped_and_original_line_numbers_are_kept(self):
+        text = "\nThe application should load quickly.\n\nThe interface must be user-friendly.\n"
+        model = object()
+        with mock.patch(
+            "requirementlint.classifier.explain_predictions",
+            return_value=[_clear_model(), _clear_model()],
+        ):
+            findings = lint_text(text, model)
+        self.assertEqual(
+            [(finding.line_number, finding.rule_id, finding.phrase) for finding in findings],
+            [(2, "RL001", "quickly"), (4, "RL001", "user-friendly")],
+        )
+
+
+class ClassifierFindingTests(unittest.TestCase):
+    def test_classifier_flag_is_emitted_only_when_rules_are_silent(self):
+        text = "When the user selects Cancel, the system must close the dialog without saving changes."
+        with mock.patch(
+            "requirementlint.classifier.explain_predictions",
+            return_value=[_vague_model()],
+        ):
+            findings = lint_text(text, object())
+        self.assertEqual(len(findings), 1)
+        finding = findings[0]
+        self.assertEqual(finding.rule_id, CLASSIFIER_RULE_ID)
+        self.assertEqual((finding.start, finding.end), (0, len(text)))
+        self.assertEqual(text[finding.start:finding.end], text)
+        self.assertIn("open to interpretation", finding.explanation)
+
+    def test_rule_finding_is_not_replaced_by_a_classifier_flag(self):
+        text = "The application should load quickly."
+        with mock.patch(
+            "requirementlint.classifier.explain_predictions",
+            return_value=[_vague_model()],
+        ):
+            findings = lint_text(text, object())
+        self.assertEqual([finding.rule_id for finding in findings], ["RL001"])
+
+
+class CliExitCodeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.model = create_pipeline()
+        cls.model.fit(
+            [
+                "vague uncertain", "uncertain ambiguous", "vague subjective",
+                "clear exact", "exact defined", "clear measurable",
+            ],
+            ["vague", "vague", "vague", "clear", "clear", "clear"],
+        )
+
+    def _run_main(self, path: str, stdin: str | None = None) -> tuple[int, str, str]:
+        with TemporaryDirectory() as directory:
+            model_path = Path(directory) / "requirement_classifier.joblib"
+            joblib.dump(self.model, model_path)
+            stdin_patch = mock.patch("sys.stdin", StringIO("" if stdin is None else stdin))
+            stdout = StringIO()
+            stderr = StringIO()
+            with (
+                mock.patch("requirementlint.classifier.MODEL_PATH", model_path),
+                stdin_patch,
+                mock.patch("sys.stdout", stdout),
+                mock.patch("sys.stderr", stderr),
+            ):
+                code = main([path] if path is not None else [])
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_findings_exit_1_and_print_rule_offsets(self):
+        with NamedTemporaryFile("w", encoding="utf-8", suffix=".txt", delete=False) as handle:
+            handle.write("The page should load fast for 100 concurrent users.\n")
+            path = handle.name
+        try:
+            code, stdout, stderr = self._run_main(path)
+        finally:
+            Path(path).unlink()
+        self.assertEqual(code, 1)
+        self.assertEqual(stderr, "")
+        self.assertIn("RL003", stdout)
+        text = "The page should load fast for 100 concurrent users."
+        start = text.index("fast")
+        self.assertIn(f"1:{start}:{start + len('fast')}:RL003:", stdout)
+
+    def test_quoted_label_file_exits_0_when_classifier_is_clear(self):
+        text = 'The system must display the label "Quickly" on the shortcut button.\n'
+        with NamedTemporaryFile("w", encoding="utf-8", suffix=".txt", delete=False) as handle:
+            handle.write(text)
+            path = handle.name
+        try:
+            with mock.patch(
+                "requirementlint.classifier.explain_predictions",
+                return_value=[_clear_model()],
+            ):
+                code, stdout, stderr = self._run_main(path)
+        finally:
+            Path(path).unlink()
+        self.assertEqual(code, 0)
+        self.assertEqual(stdout, "")
+        self.assertEqual(stderr, "")
+
+    def test_stdin_and_empty_lines_match_file_input(self):
+        payload = "\nThe application should load quickly.\n\n"
+        code, stdout, stderr = self._run_main("-", stdin=payload)
+        self.assertEqual(code, 1)
+        self.assertEqual(stderr, "")
+        self.assertIn("2:", stdout)
+        self.assertIn("RL001", stdout)
+
+    def test_missing_file_exits_2(self):
+        with TemporaryDirectory() as directory:
+            model_path = Path(directory) / "requirement_classifier.joblib"
+            joblib.dump(self.model, model_path)
+            stderr = StringIO()
+            with (
+                mock.patch("requirementlint.classifier.MODEL_PATH", model_path),
+                mock.patch("sys.stderr", stderr),
+            ):
+                code = main([str(Path(directory) / "missing.txt")])
+        self.assertEqual(code, 2)
+        self.assertIn("not found", stderr.getvalue())
+
+    def test_missing_model_exits_2_without_training(self):
+        with NamedTemporaryFile("w", encoding="utf-8", suffix=".txt", delete=False) as handle:
+            handle.write("The application should load quickly.\n")
+            path = handle.name
+        missing = Path(path).with_name("missing-classifier.joblib")
+        stderr = StringIO()
+        try:
+            with (
+                mock.patch("requirementlint.classifier.MODEL_PATH", missing),
+                mock.patch("sys.stderr", stderr),
+                mock.patch("requirementlint.classifier.create_pipeline") as train,
+            ):
+                code = main([path])
+        finally:
+            Path(path).unlink()
+        self.assertEqual(code, 2)
+        self.assertIn("trained classifier not found", stderr.getvalue())
+        train.assert_not_called()
+
+    def test_empty_lines_only_exit_0(self):
+        code, stdout, stderr = self._run_main("-", stdin="\n  \n\t\n")
+        self.assertEqual(code, 0)
+        self.assertEqual(stdout, "")
+        self.assertEqual(stderr, "")
+
+
+class SampleFileTests(unittest.TestCase):
+    def test_sample_file_contains_e01_to_e08(self):
+        expected = (
+            "The application should load quickly.",
+            "The interface must be user-friendly.",
+            "The application should support many users.",
+            "The system should process requests with low latency.",
+            "Under workload W1, at least 95% of dashboard loads must finish within 2 seconds.",
+            "The system must support 100 concurrent users under workload W1.",
+            "When the user selects Cancel, the system must close the dialog without saving changes.",
+            'The system must display the label "Quickly" on the shortcut button.',
+        )
+        path = PROJECT_ROOT / "requirements-sample.txt"
+        lines = [
+            line
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        self.assertEqual(tuple(lines), expected)
+
+
+if __name__ == "__main__":
+    unittest.main()

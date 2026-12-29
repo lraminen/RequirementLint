@@ -254,6 +254,21 @@ python -m unittest discover -s tests -v
 
 The tests cover input parsing, token boundaries and source positions, contractions, decimal numbers, warning explanations and locations, case handling, repeated matches, word boundaries, quoted labels, clear requirements, and the parser-to-rule workflow. Performance tests cover vague speed statements, attached time limits, unrelated numbers, and source offsets. Classifier-explanation tests check prediction consistency, score reconstruction including omitted features, contribution direction, class ordering, and unknown vocabulary using a small in-memory model fixture.
 
+## Offline CLI
+
+After training the local classifier, lint one English requirement per line from a file or stdin:
+
+```sh
+python train_model.py
+python -m requirementlint requirements-sample.txt
+```
+
+Exit `0` means no findings, `1` means at least one finding, and `2` means a tool or setup error (missing file, missing model, or import failure). Each finding prints the rule id, original-text character offsets, and the existing explanation. The CLI does not rewrite requirements or invent numeric thresholds.
+
+## GitHub Actions
+
+`.github/workflows/ci.yml` installs on Python 3.15, trains the local classifier, runs `python -m unittest discover -s tests -v`, and runs the CLI on `requirements-sample.txt`. That sample is a failing fixture (E01–E04 flag; E05–E08 do not). The lint job is the gate: it succeeds when the CLI exits `1` on that fixture, and fails on exit `0` (gate did not fire) or exit `2` (tool error). A tests-only workflow would not count.
+
 ## Features and scope
 
 - Accept pasted English requirements, initially one requirement per line.
@@ -292,3 +307,7 @@ Python and spaCy provide text processing and English tokenization, scikit-learn 
 ## Outside the first version
 
 Accounts, a database, document uploads, languages other than English, automatic rewriting, and generative-AI services are outside the initial scope.
+
+## Attribution
+
+This repository is based on [RequirementLint](https://github.com/VinitKumarGupta/RequirementLint) by Vinit Kumar Gupta. The original project remains the source of the analysis approach, rule checks, classifier, tests, and Streamlit interface. This copy is an independent GitHub repository for local development, including Python 3.15 dependency pins.
