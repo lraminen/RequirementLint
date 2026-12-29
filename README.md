@@ -1,105 +1,79 @@
 # RequirementLint
 
-Offline CI pre-lint for English software requirements.
+RequirementLint checks English software requirements for wording that's hard to test. After installation, it runs offline on your computer. No API key or paid service is needed.
 
-It flags vague wording, imprecise quantities, and missing time limits. Checks use deterministic rules plus an optional local classifier. The classifier is not an LLM.
+> **Original** — The application should load **quickly**.
+>
+> **What needs review?** How long can loading take? How many people are using the app?
+>
+> **One possible revision** — The application must load within 2 seconds with 100 users connected at once.
 
-A finding is a reason to review a line. No finding does not mean the requirement is complete.
+RequirementLint flags **quickly** and suggests adding a time limit and test conditions. You choose the targets. A clean result doesn't guarantee that a requirement is complete.
 
-See [example requirements](docs/examples.md).
+## Try the sample
 
-## Python
+Use Python 3.12–3.15. Open a terminal in the folder containing `requirements.txt`. These commands install the tool and check a sample file using only the built-in rules.
 
-Python 3.12 to 3.15.
+**Windows (PowerShell)**
 
-## Install
+Use standard Python for Windows so the dependencies install correctly.
 
-From the repository root:
-
-```sh
+```powershell
 python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m requirementlint --rules-only requirements-sample.txt
 ```
 
-Windows:
+**macOS or Linux**
 
 ```sh
-.venv\Scripts\python.exe -m pip install -r requirements.txt
-```
-
-macOS or Linux:
-
-```sh
+python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m requirementlint --rules-only requirements-sample.txt
 ```
 
-Commands below use `python`. Point them at the venv interpreter if it is not activated. No extra spaCy model download is needed. After install, the tool runs offline.
+**Expect four warnings and exit code `1`.** The first four lines of the [sample file](requirements-sample.txt) are deliberately vague. The last four should pass.
 
-On Windows, use a standard CPython install, not MSYS2 Python, so spaCy's wheels install.
-
-## Streamlit app
-
-```sh
-python -m streamlit run app.py
+```text
+1:28:35:RL001: The required speed is not measurable from 'quickly' alone.
 ```
 
-Open the local URL if the browser does not. Paste one English requirement per line and select **Analyze**.
+This first warning means rule `RL001` found `quickly` on line `1`. Counting from zero, the word starts at position `28` and ends just before `35`.
 
-The app still runs without a trained model. Rules still apply. Run `python train_model.py` if you want classifier predictions too.
+## Check your own requirements
 
-## CLI
+**From a file** — Save one requirement per line in a UTF-8 text file. Replace `requirements-sample.txt` in the last command above with your file's path.
 
-One English requirement per line. Train first unless you pass `--rules-only`.
+**In a browser** — Start the local app, open the address it prints, paste one requirement per line and click **Analyze**.
 
-```sh
-python train_model.py
-python -m requirementlint requirements-sample.txt
-```
+| Task | Windows (PowerShell) | macOS or Linux |
+| --- | --- | --- |
+| Start the app | `.\.venv\Scripts\python.exe -m streamlit run app.py` | `.venv/bin/python -m streamlit run app.py` |
+| Train the optional model | `.\.venv\Scripts\python.exe train_model.py` | `.venv/bin/python train_model.py` |
+| Run the tests | `.\.venv\Scripts\python.exe -m unittest discover -s tests -v` | `.venv/bin/python -m unittest discover -s tests -v` |
 
-Exit codes:
+The built-in rules flag vague wording, unclear quantities and missing time limits. They skip labels in paired double quotes, such as `"Quickly"` on a button. See [examples of all four rules](docs/examples.md).
 
-- `0` — no findings
-- `1` — at least one finding
-- `2` — tool or setup error (missing file, missing model, or import failure)
+### Optional local model
 
-Each finding prints the rule id, character offsets in the original line, and the explanation. The CLI does not rewrite requirements.
+The model learns from [sample requirements](data/README.md) and can flag a whole line for review when the rules find no specific phrase. [How the model works and where it can go wrong](docs/model-notes.md).
 
-### Rules only
+Train it once, then remove `--rules-only` from the file command. The app uses the saved model automatically. Without a model, the app still runs the built-in rules.
 
-Skip the classifier. No trained model is required.
+## Command-line reference
 
-```sh
-python -m requirementlint --rules-only requirements-sample.txt
-```
+| Exit code | Meaning |
+| --- | --- |
+| `0` | No findings |
+| `1` | At least one line needs review |
+| `2` | The check couldn't run, for example because the file or trained model was missing |
 
-### Stdin and encoding
-
-Pass `-` for stdin, or omit the path. Files and stdin are read as UTF-8. A leading BOM is stripped (`utf-8-sig`).
-
-```sh
-python -m requirementlint --rules-only - < requirements-sample.txt
-```
-
-### Quoted labels
-
-Text inside paired straight or curly double quotes is treated as a label and is not flagged. Example: `"Quickly"` on a button. Single quotes, escaped quotes, and nested quotes are not special.
+To read piped text, use `-` in place of the file path or omit the path. Both files and piped input use UTF-8. The tool ignores a leading byte order mark (BOM).
 
 ## GitHub Actions
 
-`.github/workflows/ci.yml` runs on push and pull request.
-
-- Unit tests on Python 3.12 and 3.15: install, train, then `python -m unittest discover -s tests -v`
-- Lint job on Python 3.15: train, then `python -m requirementlint requirements-sample.txt`
-
-`requirements-sample.txt` is a failing fixture. The first four lines should flag. The last four should not. The lint job succeeds on exit `1` with those four findings. Exit `0` or `2` fails that job.
-
-## Tests
-
-```sh
-python -m unittest discover -s tests -v
-```
+On every push and pull request, [GitHub Actions](.github/workflows/ci.yml) runs the tests on Python 3.12 and 3.15. It also trains the model and checks the sample file on Python 3.15. That check requires exit code `1` and exactly four warnings with the expected rule IDs and positions.
 
 ## Thanks
 
-Thanks to Vinit Kumar Gupta for the original RequirementLint. This copy exists so we can push CI, Python 3.12–3.15 pins, and the offline CLI and GitHub Actions work to an independent GitHub repo, without changing the original project.
-
-https://github.com/VinitKumarGupta/RequirementLint
+Thanks to Vinit Kumar Gupta for creating [RequirementLint](https://github.com/VinitKumarGupta/RequirementLint). This independent copy adds the offline command-line tool and GitHub Actions checks.
