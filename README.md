@@ -292,6 +292,14 @@ python -m requirementlint requirements-sample.txt
 
 Exit `0` means no findings, `1` means at least one finding, and `2` means a tool or setup error (missing file, missing model, or import failure). Each finding prints the rule id, original-text character offsets, and the existing explanation. The CLI does not rewrite requirements or invent numeric thresholds.
 
+Without `--rules-only`, a missing model still exits `2`. To run the deterministic wording, quantity, and performance rules without a trained model — and without importing scikit-learn — pass `--rules-only`:
+
+```sh
+python -m requirementlint --rules-only requirements-sample.txt
+```
+
+`--rules-only` does not load `models/requirement_classifier.joblib` and does not emit classifier-only flags. Use it for a fast pre-lint that gates only on the rules. Classifier findings stay available in the default command after training.
+
 ## GitHub Actions
 
 `.github/workflows/ci.yml` installs on Python 3.12 and 3.15, trains the local classifier, runs `python -m unittest discover -s tests -v` on both versions, and runs the CLI on `requirements-sample.txt` on Python 3.15. The lint job requires exit `1` and exactly four findings with the expected line numbers, offsets and rule IDs. E01–E04 must trigger RL001, RL001, RL002 and RL003 in order. E05–E08 must stay clear. A classifier fallback cannot replace a missing rule.

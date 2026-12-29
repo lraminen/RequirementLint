@@ -5,9 +5,8 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from . import classifier
-from .classifier import PredictionExplanation
 from .parser import Requirement, parse_requirements
 from .performance import check_performance_criteria
 from .preprocessing import tokenize_requirement
@@ -17,6 +16,9 @@ from .rules import (
     check_imprecise_quantity_phrases,
     check_vague_wording,
 )
+
+if TYPE_CHECKING:
+    from .classifier import PredictionExplanation
 
 CLASSIFIER_RULE_ID = "classifier"
 
@@ -66,8 +68,18 @@ def classifier_finding(requirement: Requirement, explanation: PredictionExplanat
     )
 
 
+def lint_rules_only(text: str) -> list[Finding]:
+    """Lint one requirement per line using deterministic rules only."""
+    findings = []
+    for requirement in parse_requirements(text):
+        findings.extend(collect_rule_findings(requirement))
+    return findings
+
+
 def lint_text(text: str, model) -> list[Finding]:
     """Lint one requirement per line using rules, then the local classifier."""
+    from . import classifier
+
     requirements = parse_requirements(text)
     if not requirements:
         return []
@@ -117,21 +129,36 @@ def build_parser() -> argparse.ArgumentParser:
         default="-",
         help="Requirements file (one English requirement per line). Use - for stdin.",
     )
+    parser.add_argument(
+        "--rules-only",
+        action="store_true",
+        help=(
+            "Run deterministic wording, quantity, and performance rules only. "
+            "Does not load the classifier or import scikit-learn. "
+            "A trained model is not required."
+        ),
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     try:
         args = build_parser().parse_args(argv)
-        if not classifier.MODEL_PATH.is_file():
-            print(
-                f"error: trained classifier not found at {classifier.MODEL_PATH}",
-                file=sys.stderr,
-            )
-            return 2
+        if not args.rules_only:
+            from . import classifier
+
+            if not classifier.MODEL_PATH.is_file():
+                print(
+                    f"error: trained classifier not found at {classifier.MODEL_PATH}",
+                    file=sys.stderr,
+                )
+                return 2
         text = read_input(args.path)
-        model = classifier.load_model()
-        findings = lint_text(text, model)
+        if args.rules_only:
+            findings = lint_rules_only(text)
+        else:
+            model = classifier.load_model()
+            findings = lint_text(text, model)
         for finding in findings:
             print(format_finding(finding))
         if findings:
