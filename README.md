@@ -46,6 +46,29 @@ This first warning means rule `RL001` found `quickly` on line `1` of `requiremen
 
 **From a file** — Save one requirement per line in a UTF-8 text file. Replace `requirements-sample.txt` in the last command above with your file's path.
 
+**From a specification directory** — Pass a folder of Markdown files. Directories include `**/*.md` and `**/*.markdown` by default. Named files of any type are always linted. Use `--include` and `--exclude` to replace or skip globs. Stdin and `.txt` files stay one requirement per line.
+
+**Windows (PowerShell)**
+
+```powershell
+.\.venv\Scripts\python.exe -m requirementlint --rules-only samples/spec-repo
+```
+
+**macOS or Linux**
+
+```sh
+.venv/bin/python -m requirementlint --rules-only samples/spec-repo
+```
+
+**Expect two warnings and exit code `1`.** The [sample specification tree](samples/spec-repo) has clean pages, a heading named `High capacity` that is not a requirement, quoted labels, and a fenced example that must stay silent. It also has a wrapped `load fast` requirement and a wrapped list item.
+
+```text
+samples/spec-repo/features/lists.md:5:2:12:RL001: 'Seamlessly' does not identify the user-visible behavior or acceptance threshold.
+samples/spec-repo/performance/load.md:4:0:4:RL003: 'fast' does not specify a measurable upper limit for loading time.
+```
+
+The second line means rule `RL003` found `fast` in `samples/spec-repo/performance/load.md` on line `4`, columns `0`–`4`, even though `load` was on the previous line of the same requirement.
+
 **In a browser** — Start the local app, open the address it prints, paste one requirement per line and click **Analyze**.
 
 | Task | Windows (PowerShell) | macOS or Linux |
@@ -70,13 +93,22 @@ Train it once, then remove `--rules-only` from the file command. The default CLI
 | `1` | At least one line needs review |
 | `2` | The check couldn't run, for example because the file or trained model was missing |
 
-To read piped text, use `-` in place of the file path or omit the path. Both files and piped input use UTF-8. The tool ignores a leading byte order mark (BOM).
+To read piped text, use `-` in place of the file path or omit the path. Both files and piped input use UTF-8. The tool ignores a leading byte order mark (BOM). Repeat `--include` and `--exclude` to control directory expansion. `--include` replaces the default Markdown globs.
 
 ## Which checks should block a build?
 
 **For your own requirements, use `--rules-only` as the required CI check.** Pass on `0`, block on findings (`1`) and fail on tool errors (`2`). Use the model for optional review. [CI and model setup](docs/ci-guide.md) explains why.
 
-This repository's [GitHub Actions workflow](.github/workflows/ci.yml) tests the checker itself. It expects four warnings from the deliberately vague sample, so exit `1` is correct for that test.
+This repository's [GitHub Actions workflow](.github/workflows/ci.yml) tests the checker itself. It expects four warnings from the deliberately vague line-based sample, and the two warnings above from the Markdown spec tree, so exit `1` is correct for those jobs.
+
+To lint your own spec files in CI, install the dependencies, then let the command's exit status reach the job:
+
+```yaml
+- name: Lint specification Markdown
+  run: python -m requirementlint --rules-only specs/
+```
+
+Pass on `0`, block on `1`, and fail the job on `2`. Each warning starts with `path:line:start:end:rule` so reviewers can open the file and select that span. [CI setup](docs/ci-guide.md) has a full example.
 
 ## Contributing
 

@@ -5,10 +5,20 @@
 Use the built-in rules for the check that can block a change. Run from the RequirementLint checkout with [the dependencies installed](../README.md#try-the-sample). This example uses a Linux runner and a file in a neighboring checkout.
 
 ```sh
-.venv/bin/python -m requirementlint --rules-only ../specs/requirements.txt
+.venv/bin/python -m requirementlint --rules-only ../specs
 ```
 
-Use one requirement per line in a UTF-8 text file, or pass a Markdown file or directory. Directories include Markdown files by default; named files of any type are always linted. Use `--include` and `--exclude` globs when expanding directories. In `.md` files, paragraphs and list items are requirements; headings and code blocks are skipped, and wrapped lines in a unit are joined.
+Pass a Markdown directory, one or more files, or standard input. Directories include Markdown files by default; named files of any type are always linted. Use `--include` and `--exclude` globs when expanding directories. In `.md` files, paragraphs and list items are requirements; headings and code blocks are skipped, and wrapped lines in a unit are joined. `.txt` files stay one requirement per line.
+
+Each warning is `path:line:start:end:rule: explanation`. Open that path, go to the line, and select the columns. A phrase split across a wrap still points at the original location of the flagged text.
+
+This repository's [sample spec tree](../samples/spec-repo) is the checked example:
+
+```sh
+.venv/bin/python -m requirementlint --rules-only samples/spec-repo
+```
+
+That command must exit `1` and print `RL001` on the wrapped `seamlessly` list item and `RL003` on `fast` in `performance/load.md`. The heading `High capacity` and the quoted labels stay clean.
 
 | Exit | What CI should do | What the reviewer should do |
 | --- | --- | --- |
@@ -44,6 +54,6 @@ fi
 
 ## Why this repository expects warnings
 
-[Our workflow](../.github/workflows/ci.yml) runs on pushes and pull requests. It trains a fresh model and runs unit tests on Python 3.12 and 3.15. A separate Python 3.15 job trains the model and runs the default CLI on [the sample](../requirements-sample.txt).
+[Our workflow](../.github/workflows/ci.yml) runs on pushes and pull requests. It trains a fresh model and runs unit tests on Python 3.12 and 3.15. A Python 3.15 job trains the model and runs the default CLI on [the line-based sample](../requirements-sample.txt). Another job runs `--rules-only` on [the Markdown spec tree](../samples/spec-repo).
 
-The sample tests whether the checker works. Lines 1–4 must produce exactly the expected rule IDs and positions, lines 5–8 must stay clear, and the command must exit `1`. A missing warning, an extra warning or a classifier flag replacing a rule fails that test.
+The line-based sample tests whether the checker works. Lines 1–4 must produce exactly the expected rule IDs and positions, lines 5–8 must stay clear, and the command must exit `1`. The spec-tree job must print the wrapped `seamlessly` and `fast` warnings at the expected paths and columns. A missing warning, an extra warning or a classifier flag replacing a rule fails that test.
