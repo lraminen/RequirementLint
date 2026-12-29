@@ -12,7 +12,7 @@ See [example requirements](docs/examples.md) for the proposed warnings and expec
 
 ## Setup
 
-Requires Python 3.10 or newer; tested with standard CPython 3.12 on Windows. On Windows, use a standard Windows Python installation rather than MSYS2 Python for compatibility with spaCy's prebuilt packages. Run commands from the repository root.
+Requires Python 3.10 or newer; tested with standard CPython 3.15 on Windows. Python 3.15 needs spaCy 3.8.21 and scikit-learn 1.10.0; the older 3.8.16 / 1.7.2 pins have no 3.15 wheels. On Windows, use a standard Windows Python installation rather than MSYS2 Python for compatibility with spaCy's prebuilt packages. Run commands from the repository root.
 
 Create an isolated environment and install dependencies:
 

@@ -25,7 +25,7 @@ Scores are oriented so positive values favor `vague` and negative values favor `
 
 The helper returns up to five present features with the largest absolute contributions, including features opposing the label. It retains the intercept and the combined contribution of omitted features so the full decision score can be reconstructed. Normalized word pairs need not be contiguous literal phrases in the source text.
 
-Contributions explain a model calculation, not why a requirement is objectively vague. They must not be used as phrase-level defects or rewrite recommendations. The helper uses the existing model without retraining; the label still comes from scikit-learn's `predict` method. See [Logistic Regression coefficients and decision scores](https://scikit-learn.org/1.7/modules/generated/sklearn.linear_model.LogisticRegression.html).
+Contributions explain a model calculation, not why a requirement is objectively vague. They must not be used as phrase-level defects or rewrite recommendations. The helper uses the existing model without retraining; the label still comes from scikit-learn's `predict` method. See [Logistic Regression coefficients and decision scores](https://scikit-learn.org/1.10/modules/generated/sklearn.linear_model.LogisticRegression.html).
 
 ## Review status
 
