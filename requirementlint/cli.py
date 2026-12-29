@@ -122,13 +122,15 @@ def lint_text(
     return findings
 
 
-def format_finding(finding: Finding) -> str:
+def format_finding(finding: Finding, *, advisory: bool = False) -> str:
     """Print path (when present), rule id, original-text offsets, and explanation."""
     location = (
         f"{finding.line_number}:{finding.start}:{finding.end}:{finding.rule_id}"
     )
     if finding.path:
         location = f"{finding.path}:{location}"
+    if advisory and finding.rule_id == CLASSIFIER_RULE_ID:
+        return f"{location}: advisory: {finding.explanation}"
     return f"{location}: {finding.explanation}"
 
 
@@ -188,13 +190,26 @@ def build_parser() -> argparse.ArgumentParser:
             "__pycache__, node_modules, and other hidden directories."
         ),
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--rules-only",
         action="store_true",
         help=(
             "Run deterministic wording, quantity, and performance rules only. "
             "Does not load the classifier or import scikit-learn. "
-            "A trained model is not required."
+            "A trained model is not required. Cannot be combined with --advisory."
+        ),
+    )
+    mode.add_argument(
+        "--advisory",
+        action="store_true",
+        help=(
+            "Run the built-in rules and the local classifier. Classifier-only "
+            "findings and unfamiliar vocabulary are labeled advisory, keep the "
+            "original line and offsets, and exit 0. Rule findings still exit 1. "
+            "Unlike --rules-only, this loads the classifier and requires a "
+            "trained model. Unlike the default, classifier advice does not fail "
+            "the check. Cannot be combined with --rules-only."
         ),
     )
     return parser
@@ -286,7 +301,7 @@ def main(argv: list[str] | None = None) -> int:
                 files, rules_only=args.rules_only, model=model, cwd=cwd
             )
         for finding in findings:
-            print(format_finding(finding))
+            print(format_finding(finding, advisory=args.advisory))
         if findings:
             sys.stdout.flush()
     except Exception as error:
@@ -295,6 +310,10 @@ def main(argv: list[str] | None = None) -> int:
             detail = f"error: {detail}"
         print(detail, file=sys.stderr)
         return 2
+    if args.advisory:
+        if any(finding.rule_id != CLASSIFIER_RULE_ID for finding in findings):
+            return 1
+        return 0
     return 1 if findings else 0
 
 

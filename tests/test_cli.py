@@ -1,5 +1,6 @@
 """Table-driven checks for the offline requirements CLI."""
 
+from contextlib import ExitStack
 from io import BytesIO, StringIO
 from pathlib import Path
 import runpy
@@ -14,6 +15,7 @@ import joblib
 from requirementlint.classifier import PROJECT_ROOT, PredictionExplanation, create_pipeline
 from requirementlint.cli import (
     CLASSIFIER_RULE_ID,
+    classifier_finding,
     collect_rule_findings,
     format_finding,
     lint_rules_only,
@@ -44,6 +46,24 @@ def _vague_model() -> PredictionExplanation:
         decision_score=1.0,
         known_feature_count=1,
     )
+
+
+def _unknown_model() -> PredictionExplanation:
+    return PredictionExplanation(
+        label="clear",
+        contributions=[],
+        intercept=0.0,
+        remaining_contribution=0.0,
+        decision_score=0.0,
+        known_feature_count=0,
+    )
+
+
+_CLEAR_LINE = (
+    "When the user selects Cancel, the system must close the dialog without saving changes."
+)
+_RULE_LINE = "The application should load quickly."
+_UNKNOWN_LINE = "The system must encrypt backups."
 
 
 class RuleFindingTests(unittest.TestCase):
@@ -346,6 +366,18 @@ class CliExitCodeTests(unittest.TestCase):
                 self.assertEqual(main(["-"]), 2)
                 self.assertIn("broken stdout", stderr.getvalue())
 
+    def test_classifier_only_finding_exits_1_without_advisory_label(self):
+        with mock.patch(
+            "requirementlint.classifier.explain_predictions",
+            return_value=[_vague_model()],
+        ):
+            code, stdout, stderr = self._run_main("-", stdin=_CLEAR_LINE + "\n")
+        self.assertEqual(code, 1)
+        self.assertEqual(stderr, "")
+        self.assertIn(f"1:0:{len(_CLEAR_LINE)}:{CLASSIFIER_RULE_ID}:", stdout)
+        self.assertIn("open to interpretation", stdout)
+        self.assertNotIn("advisory", stdout)
+
     def test_argparse_errors_preserve_argparse_behavior(self):
         stderr = StringIO()
         with mock.patch("sys.stderr", stderr):
@@ -459,15 +491,20 @@ class RulesOnlyCliTests(unittest.TestCase):
         self.assertEqual(stdout, "")
         self.assertIn("not found", stderr)
 
-    def test_help_documents_rules_only(self):
+    def test_help_documents_rules_only_and_advisory(self):
         stdout = StringIO()
         with mock.patch("sys.stdout", stdout):
             with self.assertRaises(SystemExit) as raised:
                 main(["--help"])
         self.assertEqual(raised.exception.code, 0)
         help_text = stdout.getvalue()
+        collapsed = " ".join(help_text.split())
         self.assertIn("--rules-only", help_text)
         self.assertIn("scikit-learn", help_text)
+        self.assertIn("--advisory", help_text)
+        self.assertIn("--rules-only | --advisory", help_text)
+        self.assertIn("Unlike --rules-only", collapsed)
+        self.assertIn("Cannot be combined with --rules-only", collapsed)
 
     def test_rules_only_subprocess_does_not_import_sklearn(self):
         path = PROJECT_ROOT / "requirements-sample.txt"
@@ -496,6 +533,266 @@ class RulesOnlyCliTests(unittest.TestCase):
         self.assertIn("SKLEARN False", result.stdout)
         self.assertIn("CLASSIFIER False", result.stdout)
         self.assertIn("RL001", result.stdout)
+
+
+class AdvisoryCliTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.model = create_pipeline()
+        cls.model.fit(
+            [
+                "vague uncertain", "uncertain ambiguous", "vague subjective",
+                "clear exact", "exact defined", "clear measurable",
+            ],
+            ["vague", "vague", "vague", "clear", "clear", "clear"],
+        )
+
+    def _run(
+        self,
+        argv: list[str],
+        *,
+        stdin: str | None = None,
+        stdin_bytes: bytes | None = None,
+        dump_model: bool = True,
+        model_path: Path | None = None,
+        explanations: list[PredictionExplanation] | None = None,
+        explain_side_effect=None,
+    ) -> tuple[int, str, str]:
+        with TemporaryDirectory() as directory:
+            if model_path is None:
+                model_path = Path(directory) / "requirement_classifier.joblib"
+                if dump_model:
+                    joblib.dump(self.model, model_path)
+            if stdin_bytes is None:
+                stdin_bytes = ("" if stdin is None else stdin).encode("utf-8")
+            stdin_stream = mock.Mock()
+            stdin_stream.buffer = BytesIO(stdin_bytes)
+            stdout = StringIO()
+            stderr = StringIO()
+            with ExitStack() as stack:
+                stack.enter_context(
+                    mock.patch("requirementlint.classifier.MODEL_PATH", model_path)
+                )
+                stack.enter_context(mock.patch("sys.stdin", stdin_stream))
+                stack.enter_context(mock.patch("sys.stdout", stdout))
+                stack.enter_context(mock.patch("sys.stderr", stderr))
+                if explain_side_effect is not None:
+                    stack.enter_context(
+                        mock.patch(
+                            "requirementlint.classifier.explain_predictions",
+                            side_effect=explain_side_effect,
+                        )
+                    )
+                elif explanations is not None:
+                    stack.enter_context(
+                        mock.patch(
+                            "requirementlint.classifier.explain_predictions",
+                            return_value=explanations,
+                        )
+                    )
+                code = main(argv)
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_no_findings_exit_0(self):
+        code, stdout, stderr = self._run(
+            ["--advisory", "-"],
+            stdin=_CLEAR_LINE + "\n",
+            explanations=[_clear_model()],
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(stdout, "")
+        self.assertEqual(stderr, "")
+
+    def test_classifier_only_file_is_advisory_and_exits_0(self):
+        with NamedTemporaryFile("w", encoding="utf-8", suffix=".txt", delete=False) as handle:
+            handle.write(_CLEAR_LINE + "\n")
+            path = handle.name
+        try:
+            code, stdout, stderr = self._run(
+                ["--advisory", path],
+                explanations=[_vague_model()],
+            )
+        finally:
+            Path(path).unlink()
+        self.assertEqual(code, 0)
+        self.assertEqual(stderr, "")
+        self.assertIn(
+            f"{Path(path).name}:1:0:{len(_CLEAR_LINE)}:{CLASSIFIER_RULE_ID}: advisory:",
+            stdout,
+        )
+        self.assertIn("open to interpretation", stdout)
+        finding = classifier_finding(Requirement(_CLEAR_LINE, 1), _vague_model())
+        self.assertEqual(finding.phrase, _CLEAR_LINE)
+        self.assertEqual((finding.start, finding.end), (0, len(_CLEAR_LINE)))
+
+    def test_unfamiliar_vocabulary_is_advisory_and_exits_0(self):
+        code, stdout, stderr = self._run(
+            ["--advisory", "-"],
+            stdin=_UNKNOWN_LINE + "\n",
+            explanations=[_unknown_model()],
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(stderr, "")
+        self.assertIn(
+            f"1:0:{len(_UNKNOWN_LINE)}:{CLASSIFIER_RULE_ID}: advisory:",
+            stdout,
+        )
+        self.assertIn("not enough familiar wording", stdout)
+
+    def test_rule_finding_exits_1_without_classifier_duplicate(self):
+        code, stdout, stderr = self._run(
+            ["--advisory", "-"],
+            stdin=_RULE_LINE + "\n",
+            explanations=[_vague_model()],
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(stderr, "")
+        self.assertIn("RL001", stdout)
+        self.assertNotIn(CLASSIFIER_RULE_ID, stdout)
+        self.assertNotIn("advisory", stdout)
+        start = _RULE_LINE.index("quickly")
+        self.assertIn(f"1:{start}:{start + len('quickly')}:RL001:", stdout)
+
+    def test_mixed_file_prints_rules_and_advisories_and_exits_1(self):
+        payload = f"{_RULE_LINE}\n{_CLEAR_LINE}\n"
+        code, stdout, stderr = self._run(
+            ["--advisory", "-"],
+            stdin=payload,
+            explanations=[_vague_model(), _vague_model()],
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(stderr, "")
+        start = _RULE_LINE.index("quickly")
+        self.assertIn(f"1:{start}:{start + len('quickly')}:RL001:", stdout)
+        self.assertIn(
+            f"2:0:{len(_CLEAR_LINE)}:{CLASSIFIER_RULE_ID}: advisory:",
+            stdout,
+        )
+        self.assertIn("open to interpretation", stdout)
+        self.assertEqual(stdout.count("RL001"), 1)
+        self.assertEqual(stdout.count(CLASSIFIER_RULE_ID), 1)
+
+    def test_mixed_files_match_stdin_and_keep_paths(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            rule_path = root / "a_rule.txt"
+            advice_path = root / "b_advice.txt"
+            rule_path.write_text(_RULE_LINE + "\n", encoding="utf-8")
+            advice_path.write_text(_CLEAR_LINE + "\n", encoding="utf-8")
+
+            def fake_explain(model, texts, **kwargs):
+                return [_vague_model() for _ in texts]
+
+            code, stdout, stderr = self._run(
+                ["--advisory", str(rule_path), str(advice_path)],
+                explain_side_effect=fake_explain,
+            )
+        self.assertEqual(code, 1)
+        self.assertEqual(stderr, "")
+        start = _RULE_LINE.index("quickly")
+        self.assertIn(f"a_rule.txt:1:{start}:{start + len('quickly')}:RL001:", stdout)
+        self.assertIn(
+            f"b_advice.txt:1:0:{len(_CLEAR_LINE)}:{CLASSIFIER_RULE_ID}: advisory:",
+            stdout,
+        )
+
+    def test_stdin_classifier_advice_matches_file_offsets(self):
+        with NamedTemporaryFile("w", encoding="utf-8", suffix=".txt", delete=False) as handle:
+            handle.write(_CLEAR_LINE + "\n")
+            path = handle.name
+        try:
+            file_code, file_out, file_err = self._run(
+                ["--advisory", path],
+                explanations=[_unknown_model()],
+            )
+            stdin_code, stdin_out, stdin_err = self._run(
+                ["--advisory", "-"],
+                stdin=_CLEAR_LINE + "\n",
+                explanations=[_unknown_model()],
+            )
+        finally:
+            Path(path).unlink()
+        self.assertEqual((file_code, stdin_code), (0, 0))
+        self.assertEqual((file_err, stdin_err), ("", ""))
+        location = f"1:0:{len(_CLEAR_LINE)}:{CLASSIFIER_RULE_ID}: advisory:"
+        self.assertTrue(file_out.endswith(stdin_out), (file_out, stdin_out))
+        self.assertIn(location, file_out)
+        self.assertIn(location, stdin_out)
+        self.assertTrue(stdin_out.startswith(location), stdin_out)
+
+    def test_missing_model_exits_2(self):
+        with NamedTemporaryFile("w", encoding="utf-8", suffix=".txt", delete=False) as handle:
+            handle.write(_CLEAR_LINE + "\n")
+            path = handle.name
+        missing = Path(path).with_name("missing-classifier.joblib")
+        try:
+            code, stdout, stderr = self._run(
+                ["--advisory", path],
+                dump_model=False,
+                model_path=missing,
+            )
+        finally:
+            Path(path).unlink()
+        self.assertEqual(code, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("trained classifier not found", stderr)
+
+    def test_missing_file_exits_2(self):
+        with TemporaryDirectory() as directory:
+            missing = Path(directory) / "missing.txt"
+            code, stdout, stderr = self._run(["--advisory", str(missing)])
+        self.assertEqual(code, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("not found", stderr)
+
+    def test_unreadable_input_exits_2(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "blocked.txt"
+            path.write_text(_CLEAR_LINE + "\n", encoding="utf-8")
+            with mock.patch(
+                "requirementlint.cli.read_file",
+                side_effect=PermissionError("Permission denied"),
+            ):
+                code, stdout, stderr = self._run(["--advisory", str(path)])
+        self.assertEqual(code, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("Permission denied", stderr)
+        self.assertIn("error:", stderr)
+
+    def test_tool_failure_exits_2(self):
+        with mock.patch(
+            "requirementlint.cli.lint_text",
+            side_effect=RuntimeError("unexpected failure"),
+        ):
+            code, stdout, stderr = self._run(
+                ["--advisory", "-"],
+                stdin=_CLEAR_LINE + "\n",
+            )
+        self.assertEqual(code, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("unexpected failure", stderr)
+
+    def test_conflicting_flags_are_rejected(self):
+        for argv in (
+            ["--advisory", "--rules-only", "-"],
+            ["--rules-only", "--advisory", "-"],
+        ):
+            stderr = StringIO()
+            with self.subTest(argv=argv), mock.patch("sys.stderr", stderr):
+                with self.assertRaises(SystemExit) as caught:
+                    main(argv)
+            self.assertEqual(caught.exception.code, 2)
+            self.assertIn("not allowed with argument", stderr.getvalue())
+
+    def test_format_finding_labels_classifier_advice_only(self):
+        advice = classifier_finding(Requirement(_CLEAR_LINE, 1), _vague_model())
+        rule = collect_rule_findings(Requirement(_RULE_LINE, 1))[0]
+        self.assertIn(":classifier: advisory:", format_finding(advice, advisory=True))
+        self.assertIn(_CLEAR_LINE[:20], advice.phrase)
+        self.assertEqual((advice.start, advice.end), (0, len(_CLEAR_LINE)))
+        self.assertIn("RL001:", format_finding(rule, advisory=True))
+        self.assertNotIn("advisory", format_finding(rule, advisory=True))
+        self.assertNotIn("advisory", format_finding(advice))
 
 
 class ScanPathsCliTests(unittest.TestCase):
