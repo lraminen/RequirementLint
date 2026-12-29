@@ -124,9 +124,11 @@ def lint_text(
 
 def format_finding(finding: Finding, *, advisory: bool = False) -> str:
     """Print path (when present), rule id, original-text offsets, and explanation."""
-    location = (
-        f"{finding.line_number}:{finding.start}:{finding.end}:{finding.rule_id}"
-    )
+    if finding.end_line is None:
+        span = f"{finding.line_number}:{finding.start}:{finding.end}"
+    else:
+        span = f"{finding.line_number}:{finding.start}-{finding.end_line}:{finding.end}"
+    location = f"{span}:{finding.rule_id}"
     if finding.path:
         location = f"{finding.path}:{location}"
     if advisory and finding.rule_id == CLASSIFIER_RULE_ID:

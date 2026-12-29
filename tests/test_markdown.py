@@ -6,7 +6,7 @@ from io import BytesIO, StringIO
 from unittest import mock
 import unittest
 
-from requirementlint.cli import lint_rules_only, main
+from requirementlint.cli import format_finding, lint_rules_only, main
 from requirementlint.markdown import parse_markdown_requirements, remap_finding
 from requirementlint.parser import parse_requirements
 from requirementlint.rules import Finding
@@ -120,15 +120,24 @@ class MarkdownFindingTests(unittest.TestCase):
         self.assertEqual(finding.line_number, 2)
         self.assertEqual(_span(text, finding.line_number, finding.start, finding.end), "fast")
 
-    def test_phrase_split_across_lines_keeps_start_location(self):
+    def test_phrase_split_across_lines_keeps_both_endpoints(self):
         text = "The service must remain highly\nreliable during peak traffic.\n"
-        findings = lint_rules_only(text, markdown=True)
+        findings = lint_rules_only(text, path="spec.md")
         self.assertEqual(len(findings), 1)
         finding = findings[0]
         self.assertEqual(finding.rule_id, "RL001")
         self.assertEqual(finding.phrase, "highly reliable")
-        self.assertEqual(finding.line_number, 1)
-        self.assertEqual(_span(text, finding.line_number, finding.start, finding.end), "highly")
+        self.assertEqual((finding.line_number, finding.start), (1, 24))
+        self.assertEqual((finding.end_line, finding.end), (2, 8))
+        self.assertTrue(format_finding(finding).startswith("spec.md:1:24-2:8:RL001:"))
+
+    def test_wrapped_phrase_and_following_word_keep_distinct_source_ranges(self):
+        text = "# Speed\r\n\r\n> - Café needs low  \r\n>   latency and must load quickly.\r\n"
+        latency, speed = lint_rules_only(text, path="spec.md")
+        self.assertEqual(latency.phrase, "low latency")
+        self.assertTrue(format_finding(latency).startswith("spec.md:3:15-4:11:RL003:"))
+        self.assertEqual(speed.phrase, "quickly")
+        self.assertTrue(format_finding(speed).startswith("spec.md:4:26:33:RL001:"))
 
     def test_quoted_label_in_markdown_stays_unflagged(self):
         text = (

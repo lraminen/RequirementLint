@@ -625,6 +625,22 @@ class AdvisoryCliTests(unittest.TestCase):
         self.assertEqual(finding.phrase, _CLEAR_LINE)
         self.assertEqual((finding.start, finding.end), (0, len(_CLEAR_LINE)))
 
+    def test_classifier_warning_spans_the_entire_markdown_unit(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "review.md"
+            path.write_text("- The interface should\n  feel pleasant\n  to users.  \n", encoding="utf-8")
+            for flags, expected_code, label in (
+                ([], 1, "classifier: The wording"),
+                (["--advisory"], 0, "classifier: advisory: The wording"),
+            ):
+                with self.subTest(flags=flags):
+                    code, stdout, stderr = self._run(
+                        [*flags, str(path)], explanations=[_vague_model()]
+                    )
+                    self.assertEqual(code, expected_code)
+                    self.assertEqual(stderr, "")
+                    self.assertIn(f"review.md:1:2-3:11:{label}", stdout)
+
     def test_unfamiliar_vocabulary_is_advisory_and_exits_0(self):
         code, stdout, stderr = self._run(
             ["--advisory", "-"],

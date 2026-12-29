@@ -44,9 +44,9 @@ This first warning means rule `RL001` found `quickly` on line `1` of `requiremen
 
 ## Check your own requirements
 
-**From a file** — Save one requirement per line in a UTF-8 text file. Replace `requirements-sample.txt` in the last command above with your file's path.
+**From text files** — Save one requirement per line in UTF-8. Replace `requirements-sample.txt` in the sample command with one or more file paths.
 
-**From a specification directory** — Pass a folder of Markdown files. Directories include `**/*.md` and `**/*.markdown` by default. Named files of any type are always linted. Use `--include` and `--exclude` to replace or skip globs. Stdin and `.txt` files stay one requirement per line.
+**From Markdown** — Pass a file or folder. The CLI checks paragraphs and list items, joins wrapped lines and skips headings and code blocks. A folder scan includes `.md` and `.markdown` files in subfolders by default. Try the [sample folder](samples/spec-repo) first.
 
 **Windows (PowerShell)**
 
@@ -60,14 +60,16 @@ This first warning means rule `RL001` found `quickly` on line `1` of `requiremen
 .venv/bin/python -m requirementlint --rules-only samples/spec-repo
 ```
 
-**Expect two warnings and exit code `1`.** The [sample specification tree](samples/spec-repo) has clean pages, a heading named `High capacity` that is not a requirement, quoted labels, and a fenced example that must stay silent. It also has a wrapped `load fast` requirement and a wrapped list item.
+**Expect two warnings and exit code `1`.** The heading `High capacity`, quoted labels and code examples should stay clear.
 
 ```text
 samples/spec-repo/features/lists.md:5:2:12:RL001: 'Seamlessly' does not identify the user-visible behavior or acceptance threshold.
 samples/spec-repo/performance/load.md:4:0:4:RL003: 'fast' does not specify a measurable upper limit for loading time.
 ```
 
-The second line means rule `RL003` found `fast` in `samples/spec-repo/performance/load.md` on line `4`, columns `0`–`4`, even though `load` was on the previous line of the same requirement.
+The second warning points to `fast` on line 4, columns 0 through 3, even though `load` is on the previous line.
+
+When the flagged phrase itself wraps, the warning shows both endpoints. For example, `spec.md:1:24-2:8:RL001` covers `highly` starting at column 24 on line 1 and `reliable` ending just before column 8 on line 2. [See the two-line example](docs/ci-guide.md#reading-source-locations).
 
 **In a browser** — Start the local app, open the address it prints, paste one requirement per line and click **Analyze**.
 
@@ -81,9 +83,9 @@ The built-in rules flag vague wording, unclear quantities and missing time limit
 
 ### Optional local model
 
-The model learns from [sample requirements](data/README.md) and can flag a whole line for review when the rules find no specific phrase. [How the model works and where it can go wrong](docs/model-notes.md).
+The model learns from [sample requirements](data/README.md). It can flag a whole requirement for review, including multiple Markdown lines, without identifying a specific phrase. [How the model works and where it can go wrong](docs/model-notes.md).
 
-Train it once, then remove `--rules-only` from the file command. The default CLI requires a trained model and returns `1` for either a rule finding or a model-only warning. `--advisory` runs the same checks but labels classifier-only findings as non-blocking advice. The app uses a saved model when available and otherwise runs the built-in rules.
+Train it once, then replace `--rules-only` with `--advisory` to see model suggestions without blocking a build on them. Omit both flags to make model warnings count as findings too. Both modes require a trained model. The app uses a saved model when available and otherwise runs the built-in rules.
 
 ## Command-line reference
 
@@ -93,7 +95,9 @@ Train it once, then remove `--rules-only` from the file command. The default CLI
 | `1` | At least one line needs review. With `--advisory`, only rule findings exit `1`. |
 | `2` | The check couldn't run, for example because the file or trained model was missing |
 
-To read piped text, use `-` in place of the file path or omit the path. Both files and piped input use UTF-8. The tool ignores a leading byte order mark (BOM). Repeat `--include` and `--exclude` to control directory expansion. `--include` replaces the default Markdown globs. `--advisory` cannot be combined with `--rules-only`.
+- To pipe text into the CLI, use `-` or omit the path. Use one requirement per line. Files and piped input use UTF-8 and may start with a byte order mark (BOM).
+- For folder scans, `--include` replaces the default Markdown patterns and `--exclude` skips matches. Repeat either option for more patterns. Explicit file paths are always checked.
+- Choose either `--advisory` or `--rules-only` when using a mode flag.
 
 ## Which checks should block a build?
 
@@ -101,14 +105,12 @@ To read piped text, use `-` in place of the file path or omit the path. Both fil
 
 This repository's [GitHub Actions workflow](.github/workflows/ci.yml) tests the checker itself. It expects four warnings from the deliberately vague line-based sample, and the two warnings above from the Markdown spec tree, so exit `1` is correct for those jobs.
 
-To lint your own spec files in CI, install the dependencies, then let the command's exit status reach the job:
+This example assumes the job runs from the RequirementLint checkout with dependencies installed and your requirements in `specs/`.
 
 ```yaml
 - name: Lint specification Markdown
   run: python -m requirementlint --rules-only specs/
 ```
-
-Pass on `0`, block on `1`, and fail the job on `2`. Each warning starts with `path:line:start:end:rule` so reviewers can open the file and select that span. [CI setup](docs/ci-guide.md) has a full example.
 
 ## Contributing
 

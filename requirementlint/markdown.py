@@ -36,13 +36,14 @@ def remap_finding(finding: Finding, requirement: Requirement) -> Finding:
         if path == finding.path:
             return finding
         return replace(finding, path=path)
-    line_number, start, end = _original_span(
+    line_number, start, end_line, end = _original_span(
         requirement.origin, finding.start, finding.end
     )
     return replace(
         finding,
         line_number=line_number,
         start=start,
+        end_line=end_line if end_line != line_number else None,
         end=end,
         path=path,
     )
@@ -208,21 +209,14 @@ def _join_unit(
 
 def _original_span(
     origin: tuple[tuple[int, int], ...], start: int, end: int
-) -> tuple[int, int, int]:
+) -> tuple[int, int, int, int]:
+    """Map the first and last matched characters, keeping the end exclusive."""
     if not origin:
-        return 1, start, end
+        return 1, start, 1, end
     start = max(0, min(start, len(origin) - 1))
     start_line, start_col = origin[start]
     if end <= start:
-        return start_line, start_col, start_col
+        return start_line, start_col, start_line, start_col
     last = min(end - 1, len(origin) - 1)
     end_line, end_col = origin[last]
-    if start_line == end_line:
-        return start_line, start_col, end_col + 1
-    last_on_start = start_col
-    for index in range(start, last + 1):
-        line, column = origin[index]
-        if line != start_line:
-            break
-        last_on_start = column
-    return start_line, start_col, last_on_start + 1
+    return start_line, start_col, end_line, end_col + 1

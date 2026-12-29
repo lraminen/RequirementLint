@@ -14,8 +14,10 @@ if TYPE_CHECKING:
 class Finding:
     """A warning located in a requirement's original text.
 
-    start and end are zero-based character offsets within the source line;
-    end is exclusive, so requirement.text[start:end] equals phrase.
+    Lines are one-based and columns are zero-based. The range starts at
+    (line_number, start) and ends just before (end_line, end). A missing
+    end_line means the range is on one line. Wrapped Markdown phrases use
+    the joined wording, while their endpoints refer to the source file.
     path is the source file when the finding came from a file scan; it is
     None for stdin.
     """
@@ -29,6 +31,7 @@ class Finding:
     explanation: str
     suggestion: str
     path: str | None = None
+    end_line: int | None = None
 
 
 _GUIDANCE = {
