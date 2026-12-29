@@ -124,6 +124,26 @@ class PerformanceCriteriaTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(check_performance_criteria(Requirement(text, 1)), [])
 
+    def test_fast_followed_by_common_prepositions_and_adverbs_is_flagged(self):
+        for text in (
+            "The page should load fast on mobile devices",
+            "The page should load fast during peak hours",
+            "The page should load fast every time",
+            "The page should load fast across all regions",
+            "The page should load fast from cache",
+            "The page should load fast to the client",
+            "The page should load fast over the network",
+            "The page should load fast enough",
+            "The page should load fast for 100 concurrent users.",
+        ):
+            with self.subTest(text=text):
+                findings = check_performance_criteria(Requirement(text, 1))
+                self.assertEqual(len(findings), 1)
+                self.assertEqual(findings[0].rule_id, "RL003")
+                self.assertEqual(findings[0].phrase, "fast")
+                self.assertEqual(findings[0].start, text.index("fast"))
+                self.assertEqual(text[findings[0].start:findings[0].end], "fast")
+
     def test_unrelated_counts_deadlines_and_lower_limits_do_not_hide_warning(self):
         for text in (
             "The page should load fast for 200 users.",
