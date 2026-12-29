@@ -140,6 +140,22 @@ class PerformanceCriteriaTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(len(check_performance_criteria(Requirement(text, 1))), 1)
 
+    def test_size_rate_and_percentage_units_are_not_time_limits(self):
+        for text, phrase in (
+            ("The service must have low latency under 5 MB.", "low latency"),
+            ("The service must have low latency under 50% load.", "low latency"),
+            ("The page must load fast under 80% CPU.", "fast"),
+            ("The page should load fast for 100 concurrent users.", "fast"),
+            ("The service must have low latency under 10 Kbps.", "low latency"),
+            ("Latency should be low under 2 GB.", "low"),
+        ):
+            with self.subTest(text=text):
+                findings = check_performance_criteria(Requirement(text, 1))
+                self.assertEqual(len(findings), 1)
+                self.assertEqual(findings[0].rule_id, "RL003")
+                self.assertEqual(findings[0].phrase, phrase)
+                self.assertEqual(text[findings[0].start:findings[0].end], phrase)
+
     def test_offsets_line_number_and_original_case_are_preserved(self):
         text = "  Café: the page should load FAST. Latency should be Very Low."
         findings = check_performance_criteria(Requirement(text, 7))

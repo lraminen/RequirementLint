@@ -39,6 +39,9 @@ The current `RL001` rule covers E01 and E02 and skips the double-quoted label in
 | Latencies must be lower than 100 ms. | No missing-time-limit finding from RL003. |
 | The page must load within 2 seconds for 100 concurrent users. | None from RL003. |
 | The page should load fast for 100 concurrent users. | The user count does not define a time limit. |
+| The service must have low latency under 5 MB. | A size is not a time limit. |
+| The service must have low latency under 50% load. | A percentage is not a time limit. |
+| The page must load fast under 80% CPU. | A percentage is not a time limit. |
 | The system must display the label "load fast". | None for the quoted label. |
 | Selecting the Fast preset must change the preview resolution. | None from RL003. |
 

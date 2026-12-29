@@ -244,7 +244,7 @@ This is a token-based lexical rule, not grammatical or semantic analysis. It can
 
 Rule `RL003` identifies selected speed claims without a directly attached upper time limit, including `load fast`, `low latency`, and `Latency should be very low`. It handles `low`, `lower`, and `lowest` with singular/plural `latency` and `response time`, preserving the original wording for highlighting. A comparative such as `lower than 100 ms` supplies a time bound; `lower than before` does not. It asks for a time target and test conditions without choosing thresholds automatically. Quoted labels are skipped. This is explicit word-form coverage in a phrase check, not a general lemmatizer; the classifier uses separate tokenization with quoted-span masking.
 
-The check uses conservative phrase patterns and local time-bound matching. It does not interpret arbitrary sentence structure, validate every performance criterion, or infer references to limits defined elsewhere. A user count alone does not specify loading time. See [examples](docs/examples.md) and the rule's tests for supported forms and boundary cases.
+The check uses conservative phrase patterns and local time-bound matching. It does not interpret arbitrary sentence structure, validate every performance criterion, or infer references to limits defined elsewhere. A user count, data size, throughput rate, or percentage alone does not specify loading time or latency. Throughput limits are not treated as RL003 time bounds. See [examples](docs/examples.md) and the rule's tests for supported forms and boundary cases.
 
 ## Tests
 
