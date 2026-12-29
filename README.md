@@ -37,10 +37,10 @@ python3 -m venv .venv
 **Expect four warnings and exit code `1`.** The first four lines of the [sample file](requirements-sample.txt) are deliberately vague. The last four should pass.
 
 ```text
-1:28:35:RL001: The required speed is not measurable from 'quickly' alone.
+requirements-sample.txt:1:28:35:RL001: The required speed is not measurable from 'quickly' alone.
 ```
 
-This first warning means rule `RL001` found `quickly` on line `1`. Counting from zero, the word starts at position `28` and ends just before `35`.
+This first warning means rule `RL001` found `quickly` on line `1` of `requirements-sample.txt`. Counting from zero, the word starts at position `28` and ends just before `35`. Piped stdin omits the path and prints `line:start:end:rule`.
 
 ## Check your own requirements
 

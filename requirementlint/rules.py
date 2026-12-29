@@ -16,6 +16,8 @@ class Finding:
 
     start and end are zero-based character offsets within the source line;
     end is exclusive, so requirement.text[start:end] equals phrase.
+    path is the source file when the finding came from a file scan; it is
+    None for stdin.
     """
 
     rule_id: str
@@ -26,6 +28,7 @@ class Finding:
     phrase: str
     explanation: str
     suggestion: str
+    path: str | None = None
 
 
 _GUIDANCE = {
