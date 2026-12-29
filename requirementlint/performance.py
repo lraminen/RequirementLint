@@ -22,7 +22,8 @@ _ACTION_FAST = re.compile(
     # A following noun can make Fast a label or adjective, rather than the
     # speed of the action: for example, "load the Fast preset".
     + r"(?=[ \t]*(?:$|[.,;:!?()\r\n—–-]|<=|≤|"
-    r"\b(?:within|under|below|at|no|less|in|for|after|and|or|but|while|when|with|without)\b))",
+    r"\b(?:within|under|below|at|no|less|in|for|after|and|or|but|while|when|with|without|"
+    r"on|during|across|from|to|over|every|enough)\b))",
     re.IGNORECASE,
 )
 _LATENCY_METRIC = r"(?:latenc(?:y|ies)|response[ \t]+times?)"
