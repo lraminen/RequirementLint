@@ -8,7 +8,7 @@ Use the built-in rules for the check that can block a change. Run from the Requi
 .venv/bin/python -m requirementlint --rules-only ../specs/requirements.txt
 ```
 
-Use one requirement per line in a UTF-8 file. Pass one file, several files, a directory, or standard input. Directories include Markdown files by default; named files of any type are always linted. Use `--include` and `--exclude` globs when expanding directories. [Scanning Markdown as requirement units](https://github.com/lraminen/RequirementLint/milestone/1) is planned separately.
+Use one requirement per line in a UTF-8 text file, or pass a Markdown file or directory. Directories include Markdown files by default; named files of any type are always linted. Use `--include` and `--exclude` globs when expanding directories. In `.md` files, paragraphs and list items are requirements; headings and code blocks are skipped, and wrapped lines in a unit are joined.
 
 | Exit | What CI should do | What the reviewer should do |
 | --- | --- | --- |

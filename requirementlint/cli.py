@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .markdown import is_markdown_path, parse_markdown_requirements, remap_finding
 from .parser import Requirement, parse_requirements
 from .paths import DEFAULT_INCLUDES, display_path, expand_paths
 from .performance import check_performance_criteria
@@ -70,19 +71,37 @@ def classifier_finding(requirement: Requirement, explanation: PredictionExplanat
     )
 
 
-def lint_rules_only(text: str) -> list[Finding]:
-    """Lint one requirement per line using deterministic rules only."""
+def parse_source(
+    text: str, *, path: str | None = None, markdown: bool | None = None
+) -> list[Requirement]:
+    """Parse line-based input or Markdown units, depending on the source."""
+    if markdown is None:
+        markdown = is_markdown_path(path)
+    if markdown:
+        return parse_markdown_requirements(text, path=path)
+    return parse_requirements(text, path=path)
+
+
+def lint_rules_only(
+    text: str, *, path: str | None = None, markdown: bool | None = None
+) -> list[Finding]:
+    """Lint requirements using deterministic rules only."""
     findings = []
-    for requirement in parse_requirements(text):
-        findings.extend(collect_rule_findings(requirement))
+    for requirement in parse_source(text, path=path, markdown=markdown):
+        findings.extend(
+            remap_finding(finding, requirement)
+            for finding in collect_rule_findings(requirement)
+        )
     return findings
 
 
-def lint_text(text: str, model) -> list[Finding]:
-    """Lint one requirement per line using rules, then the local classifier."""
+def lint_text(
+    text: str, model, *, path: str | None = None, markdown: bool | None = None
+) -> list[Finding]:
+    """Lint requirements using rules, then the local classifier."""
     from . import classifier
 
-    requirements = parse_requirements(text)
+    requirements = parse_source(text, path=path, markdown=markdown)
     if not requirements:
         return []
     explanations = classifier.explain_predictions(
@@ -90,13 +109,16 @@ def lint_text(text: str, model) -> list[Finding]:
     )
     findings = []
     for requirement, explanation in zip(requirements, explanations):
-        rule_hits = collect_rule_findings(requirement)
+        rule_hits = [
+            remap_finding(finding, requirement)
+            for finding in collect_rule_findings(requirement)
+        ]
         if rule_hits:
             findings.extend(rule_hits)
             continue
         extra = classifier_finding(requirement, explanation)
         if extra is not None:
-            findings.append(extra)
+            findings.append(remap_finding(extra, requirement))
     return findings
 
 
@@ -130,7 +152,9 @@ def build_parser() -> argparse.ArgumentParser:
         prog="python -m requirementlint",
         description=(
             "Lint English software requirements offline. "
-            "Reads files, directories, or stdin. Each line is one requirement."
+            "Reads files, directories, or stdin. Text files and stdin are one "
+            "requirement per line. Markdown files use paragraphs and list items; "
+            "headings and code blocks are skipped."
         ),
     )
     parser.add_argument(
@@ -139,7 +163,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Requirement files or directories. Directories include Markdown "
             "files by default. Use - or omit the path for stdin. Named files "
-            "are always linted. One English requirement per line."
+            "are always linted. .txt and stdin stay one requirement per line."
         ),
     )
     parser.add_argument(
@@ -176,10 +200,17 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _lint_text(text: str, *, rules_only: bool, model) -> list[Finding]:
+def _lint_text(
+    text: str,
+    *,
+    rules_only: bool,
+    model,
+    path: str | None = None,
+    markdown: bool | None = None,
+) -> list[Finding]:
     if rules_only:
-        return lint_rules_only(text)
-    return lint_text(text, model)
+        return lint_rules_only(text, path=path, markdown=markdown)
+    return lint_text(text, model, path=path, markdown=markdown)
 
 
 def _scan_files(
@@ -202,7 +233,14 @@ def _scan_files(
     findings: list[Finding] = []
     for file_path, text in loaded:
         source = display_path(file_path, cwd=cwd)
-        for finding in _lint_text(text, rules_only=rules_only, model=model):
+        file_findings = _lint_text(
+            text,
+            rules_only=rules_only,
+            model=model,
+            path=source,
+            markdown=is_markdown_path(file_path),
+        )
+        for finding in file_findings:
             findings.append(replace(finding, path=source))
     findings.sort(
         key=lambda finding: (
