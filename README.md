@@ -83,21 +83,21 @@ The built-in rules flag vague wording, unclear quantities and missing time limit
 
 The model learns from [sample requirements](data/README.md) and can flag a whole line for review when the rules find no specific phrase. [How the model works and where it can go wrong](docs/model-notes.md).
 
-Train it once, then remove `--rules-only` from the file command. The default CLI requires a trained model and returns `1` for either a rule finding or a model-only warning. The app uses a saved model when available and otherwise runs the built-in rules.
+Train it once, then remove `--rules-only` from the file command. The default CLI requires a trained model and returns `1` for either a rule finding or a model-only warning. `--advisory` runs the same checks but labels classifier-only findings as non-blocking advice. The app uses a saved model when available and otherwise runs the built-in rules.
 
 ## Command-line reference
 
 | Exit code | Meaning |
 | --- | --- |
-| `0` | No findings |
-| `1` | At least one line needs review |
+| `0` | No findings. With `--advisory`, classifier-only advice also exits `0`. |
+| `1` | At least one line needs review. With `--advisory`, only rule findings exit `1`. |
 | `2` | The check couldn't run, for example because the file or trained model was missing |
 
-To read piped text, use `-` in place of the file path or omit the path. Both files and piped input use UTF-8. The tool ignores a leading byte order mark (BOM). Repeat `--include` and `--exclude` to control directory expansion. `--include` replaces the default Markdown globs.
+To read piped text, use `-` in place of the file path or omit the path. Both files and piped input use UTF-8. The tool ignores a leading byte order mark (BOM). Repeat `--include` and `--exclude` to control directory expansion. `--include` replaces the default Markdown globs. `--advisory` cannot be combined with `--rules-only`.
 
 ## Which checks should block a build?
 
-**For your own requirements, use `--rules-only` as the required CI check.** Pass on `0`, block on findings (`1`) and fail on tool errors (`2`). Use the model for optional review. [CI and model setup](docs/ci-guide.md) explains why.
+**For your own requirements, use `--rules-only` as the required CI check.** Pass on `0`, block on findings (`1`) and fail on tool errors (`2`). Use `--advisory` when you want classifier suggestions in the log without treating them as a blocking finding. [CI and model setup](docs/ci-guide.md) explains why.
 
 This repository's [GitHub Actions workflow](.github/workflows/ci.yml) tests the checker itself. It expects four warnings from the deliberately vague line-based sample, and the two warnings above from the Markdown spec tree, so exit `1` is correct for those jobs.
 

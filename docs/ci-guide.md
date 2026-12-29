@@ -32,25 +32,27 @@ Let the command's exit status reach CI. Ignoring all failures would also hide se
 
 The default CLI runs the rules and the trained classifier together. A line marked `classifier` gets the same exit code as a rule finding. For example, the rules accept “Load the Fast preset.” because Fast names a preset. The classifier can still ask for review.
 
-The model learns from [synthetic examples](../data/README.md). Its results on those examples do not establish how often it will flag valid requirements in your project. Keep this review separate from the required check.
+`--advisory` also runs both checks. It differs from `--rules-only` by loading the classifier and requiring a trained model. It differs from the default by labeling classifier-only findings and unfamiliar vocabulary as advisory: they print with the original line and offsets and exit `0`. Rule findings keep their IDs, locations and explanations and still exit `1`. `--advisory` cannot be combined with `--rules-only`.
 
-- **Locally**, train with [the command in the README](../README.md#check-your-own-requirements), then run the file check without `--rules-only`. The default CLI exits `2` if the model is missing. The Streamlit app can still run the rules.
-- **On a fresh CI runner**, skip training for the required rules-only check. If you also want a model report, train in that separate job with `.venv/bin/python train_model.py` before running the default CLI. Keep the report visible for review. Treat `2` as a failed run even in an optional job.
+The model learns from [synthetic examples](../data/README.md). Its results on those examples do not establish how often it will flag valid requirements in your project. Keep `--rules-only` as the required check until there is evidence to treat classifier advice as a mandatory finding.
+
+- **Locally**, train with [the command in the README](../README.md#check-your-own-requirements), then run `--advisory` to see model suggestions without failing on them. The default CLI still exits `1` for a model-only warning. Either mode exits `2` if the model is missing. The Streamlit app can still run the rules.
+- **On a fresh CI runner**, skip training for the required rules-only check. If you also want classifier advice, train in a separate job with `.venv/bin/python train_model.py` and run `--advisory`. Treat `2` as a failed run even in that optional job.
 - **Keep generated files local.** The model and evaluation reports under `models/` are ignored by Git. Rebuild them from the project's training data and code when those change.
 
-For example, run this optional report in a separate job after installing dependencies. Keep the required rules-only check above in place because this report accepts exit `1` from either source.
+This example prints classifier-only advice without blocking, still blocks on rule findings, and still fails on a missing model, unreadable input or other tool error. Keep the required `--rules-only` check above in place.
 
 ```sh
 set -e
 .venv/bin/python train_model.py
-status=0
-.venv/bin/python -m requirementlint ../specs/requirements.txt || status=$?
-if [ "$status" -gt 1 ]; then
-    exit "$status"
-fi
+.venv/bin/python -m requirementlint --advisory ../specs
 ```
 
-[Advisory mode is proposed in #33](https://github.com/lraminen/RequirementLint/issues/33). Today there is no single CLI mode that prints classifier warnings while letting only rule findings block the build.
+| Exit | What this job does |
+| --- | --- |
+| `0` | Pass. Review any `classifier: advisory:` lines in the log. |
+| `1` | Block. Rule findings and any advisories are in the log. |
+| `2` | Fail. Fix the model, path, encoding or tool setup. |
 
 ## Why this repository expects warnings
 
