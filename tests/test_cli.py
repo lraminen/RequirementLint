@@ -5,6 +5,8 @@ from pathlib import Path
 import runpy
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from unittest import mock
+import subprocess
+import sys
 import unittest
 
 import joblib
@@ -14,6 +16,7 @@ from requirementlint.cli import (
     CLASSIFIER_RULE_ID,
     collect_rule_findings,
     format_finding,
+    lint_rules_only,
     lint_text,
     main,
     read_input,
@@ -399,6 +402,98 @@ class ReadInputEncodingTests(unittest.TestCase):
             Path(path).unlink()
         self.assertEqual(from_stdin, from_file)
         self.assertEqual(from_stdin, text)
+
+
+class RulesOnlyCliTests(unittest.TestCase):
+    def _run_rules_only(self, path: str, stdin: str | None = None) -> tuple[int, str, str]:
+        stdin_bytes = ("" if stdin is None else stdin).encode("utf-8")
+        stdin_stream = mock.Mock()
+        stdin_stream.buffer = BytesIO(stdin_bytes)
+        stdout = StringIO()
+        stderr = StringIO()
+        with (
+            mock.patch("sys.stdin", stdin_stream),
+            mock.patch("sys.stdout", stdout),
+            mock.patch("sys.stderr", stderr),
+        ):
+            code = main(["--rules-only", path])
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_rules_only_flags_sample_without_a_model(self):
+        path = PROJECT_ROOT / "requirements-sample.txt"
+        missing = PROJECT_ROOT / "models" / "missing-classifier.joblib"
+        with mock.patch("requirementlint.classifier.MODEL_PATH", missing):
+            with mock.patch("requirementlint.classifier.create_pipeline") as train:
+                with mock.patch("requirementlint.classifier.load_model") as load:
+                    code, stdout, stderr = self._run_rules_only(str(path))
+        self.assertEqual(code, 1)
+        self.assertEqual(stderr, "")
+        self.assertIn("RL001", stdout)
+        self.assertIn("RL002", stdout)
+        self.assertIn("RL003", stdout)
+        self.assertNotIn(CLASSIFIER_RULE_ID, stdout)
+        train.assert_not_called()
+        load.assert_not_called()
+
+    def test_rules_only_exits_0_on_classifier_only_line(self):
+        text = "The system must encrypt backups.\n"
+        with NamedTemporaryFile("w", encoding="utf-8", suffix=".txt", delete=False) as handle:
+            handle.write(text)
+            path = handle.name
+        try:
+            code, stdout, stderr = self._run_rules_only(path)
+        finally:
+            Path(path).unlink()
+        self.assertEqual(code, 0)
+        self.assertEqual(stdout, "")
+        self.assertEqual(stderr, "")
+        self.assertEqual(lint_rules_only(text), [])
+
+    def test_rules_only_missing_file_exits_2(self):
+        with TemporaryDirectory() as directory:
+            missing = Path(directory) / "missing.txt"
+            code, stdout, stderr = self._run_rules_only(str(missing))
+        self.assertEqual(code, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("not found", stderr)
+
+    def test_help_documents_rules_only(self):
+        stdout = StringIO()
+        with mock.patch("sys.stdout", stdout):
+            with self.assertRaises(SystemExit) as raised:
+                main(["--help"])
+        self.assertEqual(raised.exception.code, 0)
+        help_text = stdout.getvalue()
+        self.assertIn("--rules-only", help_text)
+        self.assertIn("scikit-learn", help_text)
+
+    def test_rules_only_subprocess_does_not_import_sklearn(self):
+        path = PROJECT_ROOT / "requirements-sample.txt"
+        script = (
+            "import sys\n"
+            "from requirementlint.cli import main\n"
+            "code = main(['--rules-only', sys.argv[1]])\n"
+            "sklearn_loaded = any(\n"
+            "    name == 'sklearn' or name.startswith('sklearn.')\n"
+            "    for name in sys.modules\n"
+            ")\n"
+            "classifier_loaded = 'requirementlint.classifier' in sys.modules\n"
+            "print('EXIT', code)\n"
+            "print('SKLEARN', sklearn_loaded)\n"
+            "print('CLASSIFIER', classifier_loaded)\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", script, str(path)],
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("EXIT 1", result.stdout)
+        self.assertIn("SKLEARN False", result.stdout)
+        self.assertIn("CLASSIFIER False", result.stdout)
+        self.assertIn("RL001", result.stdout)
 
 
 class SampleFileTests(unittest.TestCase):
