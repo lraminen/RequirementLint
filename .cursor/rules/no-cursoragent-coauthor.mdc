@@ -1,0 +1,12 @@
+---
+description: Never add Cursor Agent as a Git co-author
+alwaysApply: true
+---
+
+# No Cursor Agent co-author
+
+Do not add Cursor Agent or `cursoragent` as a Git co-author.
+
+Never include `Co-authored-by: Cursor Agent` (any email, including `cursoragent@cursor.com`) on commits, commit templates, or Git hooks this repo controls.
+
+The human requester is the author. Do not invent a co-author line for the agent.
