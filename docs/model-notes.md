@@ -14,10 +14,10 @@ See [dataset provenance](../data/README.md) for labelling and split limitations.
 
 ## Feature contributions
 
-The `explain_predictions` helper uses the saved model's coefficients and the input's TF-IDF values:
+The `explain_predictions` helper uses the saved model's coefficients and the input's TF-IDF values and binary numeric indicators. A standalone number contributes once regardless of its length or how many numbers appear. Percent signs and comparison operators each have a separate presence indicator. A number can still influence the prediction even when it describes a year or a user count.
 
 ```text
-feature contribution = TF-IDF value for this input * learned coefficient
+feature contribution = feature value for this input * learned coefficient
 final decision score = intercept + sum of all feature contributions
 ```
 
@@ -30,7 +30,7 @@ Contributions explain a model calculation, not why a requirement is objectively 
 ## Review status
 
 - A rule finding or a `vague` model prediction produces **Needs review**.
-- If no input features are recognized by the model, the requirement also needs review; an intercept-only decision is not useful evidence of clarity.
+- If no words or word pairs are recognized, the requirement also needs review. Numeric indicators contribute to the score but are excluded from `known_feature_count`. An ID or number alone cannot make unfamiliar wording pass.
 - Otherwise the app displays **No issues detected**, without asserting that the requirement is complete or correct.
 - With no model available, only the rule checks contribute, and the interface indicates that reduced coverage.
 

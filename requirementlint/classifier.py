@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from pathlib import Path
+import re
 
 import joblib
 import numpy as np
@@ -18,6 +19,15 @@ from .preprocessing import mask_quoted_strings, tokenize_requirement
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 MODEL_PATH = PROJECT_ROOT / "models" / "requirement_classifier.joblib"
 LABEL_NAMES = {"vague": "Potentially vague", "clear": "Relatively clear"}
+
+# Strip requirement IDs before either feature extractor sees them. Keep
+# the original requirement intact for rules, display and source offsets.
+_REQUIREMENT_ID = re.compile(r"^\s*[A-Za-z]+(?:-\d+)+\s*:")
+_STANDALONE_NUMBER = re.compile(r"(?<![\w-])[+-]?\d+\b")
+
+
+def _classifier_text(text: str) -> str:
+    return mask_quoted_strings(_REQUIREMENT_ID.sub("", text))
 
 
 @dataclass(frozen=True)
@@ -45,40 +55,41 @@ class PredictionExplanation:
 
 
 def feature_tokens(text: str) -> list[str]:
-    """Mask quoted text, then tokenize words, numbers, and negation.
+    """Tokenize wording and negation for TF-IDF.
 
-    Standalone punctuation is excluded from features. Source text and the
-    tokens used for highlighting are not modified.
+    Leave numbers and digit-bearing IDs such as W1 out of the vocabulary.
     """
     return [
         token.text.lower()
         for token in tokenize_requirement(
-            Requirement(text=mask_quoted_strings(text), line_number=1)
+            Requirement(text=_classifier_text(text), line_number=1)
         )
-        if any(character.isalnum() for character in token.text)
+        if any(character.isalpha() for character in token.text)
+        and not any(character.isdigit() for character in token.text)
     ]
 
 
 class NumericSignalExtractor(BaseEstimator, TransformerMixin):
-    """Count numeric and comparison cues that often indicate measurable requirements."""
+    """Record the presence of each cue, independent of length or repetition."""
 
     def fit(self, X, y=None):
+        self.binary_signals_ = True
         return self
 
     def transform(self, X):
         rows = []
         for text in X:
-            masked_text = mask_quoted_strings(text)
+            masked_text = _classifier_text(text)
             rows.append([
-                sum(character.isdigit() for character in masked_text),
-                masked_text.count("%"),
-                sum(character in "<>=" for character in masked_text),
+                _STANDALONE_NUMBER.search(masked_text) is not None,
+                "%" in masked_text,
+                any(character in "<>=" for character in masked_text),
             ])
         return sparse.csr_matrix(np.asarray(rows, dtype=float))
 
     def get_feature_names_out(self, input_features=None):
         return np.asarray(
-            ["numeric__digits", "numeric__percentages", "numeric__operators"],
+            ["numeric__has_number", "numeric__has_percent", "numeric__has_comparison"],
             dtype=object,
         )
 
@@ -102,13 +113,19 @@ def create_pipeline() -> Pipeline:
 
 def load_model() -> Pipeline:
     """Load the local model produced by train_model.py in this environment."""
-    return joblib.load(MODEL_PATH)
+    model = joblib.load(MODEL_PATH)
+    # Joblib restores the old coefficients but uses the current transform code.
+    features = model.named_steps.get("features")
+    numeric = features.named_transformers.get("numeric") if features is not None else None
+    if not getattr(numeric, "binary_signals_", False):
+        raise ValueError("Outdated classifier features. Retrain with python train_model.py.")
+    return model
 
 
 def explain_predictions(
     model: Pipeline, texts: list[str], top_n: int = 5
 ) -> list[PredictionExplanation]:
-    """Explain binary Logistic Regression using TF-IDF value times weight.
+    """Explain binary Logistic Regression using each feature value times its weight.
 
     Only features present in each input are ranked, by absolute contribution.
     Scores are oriented toward vague regardless of the stored class order.
@@ -124,10 +141,14 @@ def explain_predictions(
         feature_union = model.named_steps["features"]
         features = feature_union.transform(texts).tocsr()
         names = feature_union.get_feature_names_out()
+        # The TF-IDF block precedes the numeric indicators in create_pipeline.
+        word_count = len(feature_union.named_transformers["tfidf"].vocabulary_)
+        known_counts = features[:, :word_count].getnnz(axis=1)
     elif "tfidf" in model.named_steps:
         vectorizer = model.named_steps["tfidf"]
         features = vectorizer.transform(texts).tocsr()
         names = vectorizer.get_feature_names_out()
+        known_counts = features.getnnz(axis=1)
     else:
         raise ValueError("Explanations require a fitted TF-IDF feature extractor.")
 
@@ -159,6 +180,6 @@ def explain_predictions(
             intercept=intercept,
             remaining_contribution=remaining,
             decision_score=float(score),
-            known_feature_count=row.nnz,
+            known_feature_count=int(known_counts[row_index]),
         ))
     return explanations

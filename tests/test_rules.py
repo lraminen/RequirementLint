@@ -81,6 +81,28 @@ class VagueWordingTests(unittest.TestCase):
         self.assertEqual(len(findings), 1)
         self.assertEqual((findings[0].line_number, findings[0].start, findings[0].end), (3, 5, 12))
 
+    def test_multi_word_phrase_normalizes_whitespace_for_guidance_and_preserves_offsets(self):
+        cases = (
+            ("The service must be highly  reliable under load.", "highly  reliable"),
+            ("The service must be highly\treliable under load.", "highly\treliable"),
+            ("The service must be Highly \t Reliable under load.", "Highly \t Reliable"),
+        )
+        for text, phrase in cases:
+            with self.subTest(phrase=phrase):
+                requirement = Requirement(text, 2)
+                findings = check_vague_wording(requirement)
+                self.assertEqual(len(findings), 1)
+                finding = findings[0]
+                self.assertEqual(finding.rule_id, "RL001")
+                expected_start = text.index(phrase)
+                expected_end = expected_start + len(phrase)
+                self.assertEqual((finding.start, finding.end), (expected_start, expected_end))
+                self.assertEqual(finding.phrase, phrase)
+                self.assertEqual(text[finding.start:finding.end], phrase)
+                self.assertEqual(finding.line_number, 2)
+                self.assertIn("Highly reliable", finding.explanation)
+                self.assertIn("reliability target", finding.suggestion)
+
 
 class ImpreciseQuantityPhraseTests(unittest.TestCase):
     def test_supported_phrases_have_findings_with_original_spans(self):

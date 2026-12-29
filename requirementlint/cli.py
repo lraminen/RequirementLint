@@ -121,22 +121,25 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    if not classifier.MODEL_PATH.is_file():
-        print(
-            f"error: trained classifier not found at {classifier.MODEL_PATH}",
-            file=sys.stderr,
-        )
-        return 2
     try:
+        args = build_parser().parse_args(argv)
+        if not classifier.MODEL_PATH.is_file():
+            print(
+                f"error: trained classifier not found at {classifier.MODEL_PATH}",
+                file=sys.stderr,
+            )
+            return 2
         text = read_input(args.path)
         model = classifier.load_model()
         findings = lint_text(text, model)
-    except (OSError, ValueError, EOFError, ImportError, AttributeError) as error:
-        print(f"error: {error}", file=sys.stderr)
+        for finding in findings:
+            print(format_finding(finding))
+        if findings:
+            sys.stdout.flush()
+    except Exception as error:
+        detail = str(error) or type(error).__name__
+        print(f"error: {detail}", file=sys.stderr)
         return 2
-    for finding in findings:
-        print(format_finding(finding))
     return 1 if findings else 0
 
 

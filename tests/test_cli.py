@@ -2,6 +2,7 @@
 
 from io import StringIO
 from pathlib import Path
+import runpy
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from unittest import mock
 import unittest
@@ -250,6 +251,60 @@ class CliExitCodeTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(stdout, "")
         self.assertEqual(stderr, "")
+
+    def test_import_failure_exits_2_before_cli_starts(self):
+        stderr = StringIO()
+        with (
+            mock.patch.dict("sys.modules", {"requirementlint.cli": None}),
+            mock.patch("sys.stderr", stderr),
+            self.assertRaises(SystemExit) as caught,
+        ):
+            runpy.run_module("requirementlint.__main__")
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("error:", stderr.getvalue())
+
+    def test_unexpected_lint_and_format_exceptions_exit_2_with_stderr(self):
+        for name in ("lint_text", "format_finding"):
+            with self.subTest(name=name), mock.patch(
+                f"requirementlint.cli.{name}", side_effect=RuntimeError("unexpected failure")
+            ):
+                code, stdout, stderr = self._run_main("-", stdin="The page must load quickly.\n")
+                self.assertEqual(code, 2)
+                self.assertEqual(stdout, "")
+                self.assertIn("unexpected failure", stderr)
+
+    def test_stdout_errors_exit_2_with_stderr(self):
+        for method in ("write", "flush"):
+            failing_stdout = mock.Mock()
+            getattr(failing_stdout, method).side_effect = OSError("broken stdout")
+            stderr = StringIO()
+            with (
+                self.subTest(method=method),
+                mock.patch("requirementlint.classifier.MODEL_PATH", Path(__file__)),
+                mock.patch("requirementlint.classifier.load_model", return_value=self.model),
+                mock.patch("sys.stdin", StringIO("The application should load quickly.\n")),
+                mock.patch("sys.stdout", failing_stdout),
+                mock.patch("sys.stderr", stderr),
+            ):
+                self.assertEqual(main(["-"]), 2)
+                self.assertIn("broken stdout", stderr.getvalue())
+
+    def test_argparse_errors_preserve_argparse_behavior(self):
+        stderr = StringIO()
+        with mock.patch("sys.stderr", stderr):
+            with self.assertRaises(SystemExit) as ctx:
+                main(["--unknown-flag"])
+        self.assertEqual(ctx.exception.code, 2)
+        self.assertIn("unrecognized arguments", stderr.getvalue())
+
+        stdout = StringIO()
+        stderr = StringIO()
+        with mock.patch("sys.stdout", stdout), mock.patch("sys.stderr", stderr):
+            with self.assertRaises(SystemExit) as ctx:
+                main(["--help"])
+        self.assertEqual(ctx.exception.code, 0)
+        self.assertIn("usage:", stdout.getvalue())
+        self.assertEqual(stderr.getvalue(), "")
 
 
 class SampleFileTests(unittest.TestCase):

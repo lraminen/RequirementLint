@@ -44,18 +44,26 @@ jobs:
         # Exit 2 (tool/setup error) fails the workflow.
         # Exit 0 (no findings) fails the workflow — the gate did not fire.
         run: |
+          tmp_out="$(mktemp)"
+          trap 'rm -f "${tmp_out}"' EXIT
           set +e
-          python -m requirementlint requirements-sample.txt
+          python -m requirementlint requirements-sample.txt > "${tmp_out}"
           status=$?
           set -e
+          cat "${tmp_out}"
           echo "CLI exit code: ${status}"
           if [ "${status}" -eq 2 ]; then
             echo "CLI tool or setup error (exit 2)."
             exit 2
           fi
-          if [ "${status}" -eq 1 ]; then
-            echo "Vague sample produced findings (exit 1), as expected."
-            exit 0
+          if [ "${status}" -ne 1 ]; then
+            echo "Expected exit 1 on requirements-sample.txt, got ${status}."
+            exit 1
           fi
-          echo "Expected exit 1 on requirements-sample.txt, got ${status}."
-          exit 1
+          diff -u - <(cut -d: -f1-4 "${tmp_out}" | tr -d '\r') <<'EOF'
+          1:28:35:RL001
+          2:22:35:RL001
+          3:31:35:RL002
+          4:40:51:RL003
+          EOF
+          echo "Vague sample produced expected findings (exit 1)."

@@ -2,10 +2,13 @@
 
 from copy import deepcopy
 import unittest
+from unittest import mock
 
 from requirementlint.classifier import (
-    NumericSignalExtractor, create_pipeline, explain_predictions, feature_tokens,
+    NumericSignalExtractor, create_pipeline, explain_predictions, feature_tokens, load_model,
 )
+from requirementlint.cli import lint_text
+from train_model import read_examples
 
 
 class ClassifierExplanationTests(unittest.TestCase):
@@ -70,6 +73,64 @@ class ClassifierExplanationTests(unittest.TestCase):
     def test_nonpositive_feature_limit_is_rejected(self):
         with self.assertRaises(ValueError):
             explain_predictions(self.model, ["vague"], top_n=0)
+
+
+class NumericFeatureTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        training = read_examples("train.json")
+        cls.model = create_pipeline().fit(
+            [item["text"] for item in training], [item["label"] for item in training]
+        )
+
+    def test_numeric_signals_are_binary_and_ignore_identifiers(self):
+        features = NumericSignalExtractor().transform([
+            "REQ-2026-000123: Run under workload W1.",
+            "Support 7 users.",
+            "Keep the chamber below -20 degrees.",
+            "Support 1000000 users on 10 machines.",
+            "Keep rates >= 95% and <= 99%.",
+        ])
+        self.assertEqual(features.toarray().tolist(), [
+            [0, 0, 0], [1, 0, 0], [1, 0, 0], [1, 0, 0], [1, 1, 1],
+        ])
+
+    def test_old_feature_layouts_require_retraining(self):
+        old_model = deepcopy(self.model)
+        del old_model.named_steps["features"].named_transformers["numeric"].binary_signals_
+        tfidf_only = mock.Mock(named_steps={"tfidf": mock.Mock()})
+        for model in (old_model, tfidf_only):
+            with mock.patch("requirementlint.classifier.joblib.load", return_value=model):
+                with self.assertRaisesRegex(ValueError, "train_model.py"):
+                    load_model()
+
+    def test_requirement_ids_do_not_change_dev_predictions(self):
+        texts = [item["text"] for item in read_examples("dev.json")]
+        baseline = explain_predictions(self.model, texts)
+        for prefix in ("REQ-7: ", "REQ-42: ", "REQ-0123: ", "REQ-2026-000123: "):
+            with self.subTest(prefix=prefix):
+                actual = explain_predictions(self.model, [prefix + text for text in texts])
+                self.assertEqual([e.label for e in actual], [e.label for e in baseline])
+                self.assertEqual([e.decision_score for e in actual], [e.decision_score for e in baseline])
+
+    def test_numeric_cues_alone_do_not_establish_familiar_wording(self):
+        for suffix in ("2026", "100", ">= 95%", "W1"):
+            text = f"Pretty nice ergonomic vibes {suffix}."
+            with self.subTest(text=text):
+                explanation = explain_predictions(self.model, [text])[0]
+                self.assertEqual(explanation.known_feature_count, 0)
+                self.assertAlmostEqual(
+                    explanation.intercept + sum(c.score for c in explanation.contributions)
+                    + explanation.remaining_contribution,
+                    explanation.decision_score,
+                )
+                finding, = lint_text(text, self.model)
+                self.assertIn("not enough familiar wording", finding.explanation)
+
+    def test_long_user_count_does_not_silence_vague_wording(self):
+        text = "The interface should be pleasant for 1000000 users."
+        finding, = lint_text(text, self.model)
+        self.assertEqual(finding.rule_id, "classifier")
 
 
 class QuotedTextFeatureTests(unittest.TestCase):

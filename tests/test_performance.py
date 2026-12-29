@@ -91,7 +91,7 @@ class PerformanceCriteriaTests(unittest.TestCase):
     def test_attached_upper_time_limits_suppress_the_warning(self):
         for bound in (
             "within 2 seconds", "under 200 ms", "at most 100 milliseconds",
-            "no more than 1 s", "<= 50 ms", "≤ 50 ms", "within 0.5 seconds",
+            "no more than 1 s", "<= 50 ms", "≤ 50 ms", "within 0.5 seconds", "under 100ms",
         ):
             for text in (
                 f"The page must load fast {bound}.",
@@ -181,6 +181,19 @@ class PerformanceCriteriaTests(unittest.TestCase):
         findings = check_performance_criteria(Requirement(text, 1))
         self.assertEqual([finding.phrase for finding in findings], ["fast", "low latency"])
         self.assertLessEqual(findings[0].end, findings[1].start)
+
+    def test_time_unit_prefixes_do_not_match_unrelated_words(self):
+        for text in (
+            "The service must have low latency under 100 simultaneous users.",
+            "The service must have low latency under 100 sessions.",
+            "The page must load fast within 3 buildings.",
+            "The page should load fast under 10 msconfig entries.",
+            "Latency should be low under 5 minimum hops.",
+            "Latencies must be lower than 200 simultaneous connections.",
+        ):
+            with self.subTest(text=text):
+                findings = check_performance_criteria(Requirement(text, 1))
+                self.assertEqual([f.rule_id for f in findings], ["RL003"])
 
 
 if __name__ == "__main__":

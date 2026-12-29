@@ -82,7 +82,8 @@ def check_vague_wording(requirement: Requirement) -> list[Finding]:
     for match in _VAGUE_WORDING.finditer(requirement.text):
         if any(start <= match.start() and match.end() <= end for start, end in quoted_spans):
             continue
-        explanation, suggestion = _GUIDANCE[match.group().lower()]
+        normalized_phrase = " ".join(match.group().lower().split())
+        explanation, suggestion = _GUIDANCE[normalized_phrase]
         findings.append(
             Finding(
                 rule_id="RL001",
