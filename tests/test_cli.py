@@ -288,11 +288,13 @@ class CliExitCodeTests(unittest.TestCase):
         self.assertEqual(bom_err, "")
         self.assertEqual(stdin_err, "")
         self.assertEqual(stdin_bom_err, "")
-        self.assertEqual((file_code, file_out), (bom_code, bom_out))
-        self.assertEqual((file_code, file_out), (stdin_code, stdin_out))
-        self.assertEqual((file_code, file_out), (stdin_bom_code, stdin_bom_out))
+        self.assertEqual((file_code, bom_code, stdin_code, stdin_bom_code), (1, 1, 1, 1))
+        self.assertEqual(stdin_out, stdin_bom_out)
+        self.assertTrue(file_out.endswith(stdin_out), file_out)
+        self.assertTrue(bom_out.endswith(stdin_out), bom_out)
         start = "Café menus must load quickly.".index("quickly")
         self.assertIn(f"1:{start}:{start + len('quickly')}:RL001:", file_out)
+        self.assertIn(f"1:{start}:{start + len('quickly')}:RL001:", stdin_out)
 
     def test_curly_quoted_label_stdin_bytes_exit_0_when_classifier_is_clear(self):
         text = "The system must display the label “Quickly” on the shortcut button.\n"
@@ -494,6 +496,135 @@ class RulesOnlyCliTests(unittest.TestCase):
         self.assertIn("SKLEARN False", result.stdout)
         self.assertIn("CLASSIFIER False", result.stdout)
         self.assertIn("RL001", result.stdout)
+
+
+class ScanPathsCliTests(unittest.TestCase):
+    def _run(self, argv: list[str], stdin: str | None = None) -> tuple[int, str, str]:
+        stdin_bytes = ("" if stdin is None else stdin).encode("utf-8")
+        stdin_stream = mock.Mock()
+        stdin_stream.buffer = BytesIO(stdin_bytes)
+        stdout = StringIO()
+        stderr = StringIO()
+        with (
+            mock.patch("sys.stdin", stdin_stream),
+            mock.patch("sys.stdout", stdout),
+            mock.patch("sys.stderr", stderr),
+        ):
+            code = main(["--rules-only", *argv])
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_multiple_files_include_paths_and_exit_1_when_any_flag(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            flagged = root / "b_flagged.txt"
+            clean = root / "a_clean.txt"
+            flagged.write_text("The application should load quickly.\n", encoding="utf-8")
+            clean.write_text(
+                "The system must support 100 concurrent users under workload W1.\n",
+                encoding="utf-8",
+            )
+            code, stdout, stderr = self._run([str(clean), str(flagged)])
+        self.assertEqual(code, 1)
+        self.assertEqual(stderr, "")
+        self.assertIn("RL001", stdout)
+        flagged_line = [line for line in stdout.splitlines() if "RL001" in line][0]
+        self.assertIn("b_flagged.txt", flagged_line)
+        self.assertNotIn("a_clean.txt", stdout)
+
+    def test_directory_scan_uses_include_and_sorted_paths(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "nested").mkdir()
+            (root / "z.md").write_text("The interface must be user-friendly.\n", encoding="utf-8")
+            (root / "nested" / "a.md").write_text(
+                "The application should load quickly.\n", encoding="utf-8"
+            )
+            (root / "skip.txt").write_text(
+                "The application should load quickly.\n", encoding="utf-8"
+            )
+            code, stdout, stderr = self._run([str(root)])
+        self.assertEqual(code, 1)
+        self.assertEqual(stderr, "")
+        lines = stdout.splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertIn("nested/a.md", lines[0])
+        self.assertIn("RL001", lines[0])
+        self.assertIn("z.md", lines[1])
+        self.assertNotIn("skip.txt", stdout)
+
+    def test_include_txt_and_exclude_drafts(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "drafts").mkdir()
+            (root / "keep.txt").write_text(
+                "The application should load quickly.\n", encoding="utf-8"
+            )
+            (root / "drafts" / "hidden.txt").write_text(
+                "The interface must be user-friendly.\n", encoding="utf-8"
+            )
+            code, stdout, stderr = self._run(
+                ["--include", "**/*.txt", "--exclude", "**/drafts/**", str(root)]
+            )
+        self.assertEqual(code, 1)
+        self.assertEqual(stderr, "")
+        self.assertIn("keep.txt", stdout)
+        self.assertNotIn("hidden.txt", stdout)
+        self.assertIn("RL001", stdout)
+
+    def test_all_clean_files_exit_0(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "a.md").write_text(
+                "The system must support 100 concurrent users under workload W1.\n",
+                encoding="utf-8",
+            )
+            (root / "b.md").write_text(
+                "When the user selects Cancel, the system must close the dialog.\n",
+                encoding="utf-8",
+            )
+            code, stdout, stderr = self._run([str(root)])
+        self.assertEqual(code, 0)
+        self.assertEqual(stdout, "")
+        self.assertEqual(stderr, "")
+
+    def test_unreadable_file_exits_2_without_findings(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "blocked.md"
+            path.write_text("The application should load quickly.\n", encoding="utf-8")
+            with mock.patch(
+                "requirementlint.cli.read_file",
+                side_effect=PermissionError("Permission denied"),
+            ):
+                code, stdout, stderr = self._run([str(path)])
+        self.assertEqual(code, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("Permission denied", stderr)
+        self.assertIn("error:", stderr)
+
+    def test_stdin_with_files_exits_2(self):
+        code, stdout, stderr = self._run(["-", "notes.txt"])
+        self.assertEqual(code, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("stdin", stderr)
+
+    def test_help_documents_include_and_exclude(self):
+        stdout = StringIO()
+        with mock.patch("sys.stdout", stdout):
+            with self.assertRaises(SystemExit) as raised:
+                main(["--help"])
+        self.assertEqual(raised.exception.code, 0)
+        help_text = stdout.getvalue()
+        self.assertIn("--include", help_text)
+        self.assertIn("--exclude", help_text)
+        self.assertIn("**/*.md", help_text)
+
+    def test_sample_file_output_includes_path(self):
+        from requirementlint.classifier import PROJECT_ROOT
+
+        code, stdout, stderr = self._run([str(PROJECT_ROOT / "requirements-sample.txt")])
+        self.assertEqual(code, 1)
+        self.assertEqual(stderr, "")
+        self.assertIn("requirements-sample.txt:1:28:35:RL001:", stdout)
 
 
 class SampleFileTests(unittest.TestCase):

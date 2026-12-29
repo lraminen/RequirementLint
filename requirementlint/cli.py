@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .parser import Requirement, parse_requirements
+from .paths import DEFAULT_INCLUDES, display_path, expand_paths
 from .performance import check_performance_criteria
 from .preprocessing import tokenize_requirement
 from .rules import (
@@ -99,20 +101,28 @@ def lint_text(text: str, model) -> list[Finding]:
 
 
 def format_finding(finding: Finding) -> str:
-    """Print rule id, original-text offsets, and the existing explanation."""
-    return (
-        f"{finding.line_number}:{finding.start}:{finding.end}:{finding.rule_id}: "
-        f"{finding.explanation}"
+    """Print path (when present), rule id, original-text offsets, and explanation."""
+    location = (
+        f"{finding.line_number}:{finding.start}:{finding.end}:{finding.rule_id}"
     )
+    if finding.path:
+        location = f"{finding.path}:{location}"
+    return f"{location}: {finding.explanation}"
 
 
 def read_input(path: str) -> str:
     if path == "-":
         return sys.stdin.buffer.read().decode("utf-8-sig")
-    file_path = Path(path)
+    return read_file(Path(path))
+
+
+def read_file(file_path: Path) -> str:
     if not file_path.is_file():
-        raise FileNotFoundError(f"requirements file not found: {file_path}")
-    return file_path.read_text(encoding="utf-8-sig")
+        raise FileNotFoundError(f"path not found: {file_path}")
+    try:
+        return file_path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as error:
+        raise OSError(f"not valid UTF-8: {file_path}") from error
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -120,14 +130,39 @@ def build_parser() -> argparse.ArgumentParser:
         prog="python -m requirementlint",
         description=(
             "Lint English software requirements offline. "
-            "Reads a file or stdin, one requirement per line."
+            "Reads files, directories, or stdin. Each line is one requirement."
         ),
     )
     parser.add_argument(
-        "path",
-        nargs="?",
-        default="-",
-        help="Requirements file (one English requirement per line). Use - for stdin.",
+        "paths",
+        nargs="*",
+        help=(
+            "Requirement files or directories. Directories include Markdown "
+            "files by default. Use - or omit the path for stdin. Named files "
+            "are always linted. One English requirement per line."
+        ),
+    )
+    parser.add_argument(
+        "--include",
+        action="append",
+        metavar="GLOB",
+        help=(
+            "Glob of files to include when expanding directories. Repeatable. "
+            "Replaces the default "
+            + " ".join(DEFAULT_INCLUDES)
+            + ". Named files are always linted. Globs match paths relative "
+            "to the current directory using forward slashes."
+        ),
+    )
+    parser.add_argument(
+        "--exclude",
+        action="append",
+        metavar="GLOB",
+        help=(
+            "Glob of files to skip when expanding directories. Repeatable. "
+            "Named files are still linted. Walking also skips .git, virtualenvs, "
+            "__pycache__, node_modules, and other hidden directories."
+        ),
     )
     parser.add_argument(
         "--rules-only",
@@ -139,6 +174,45 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     return parser
+
+
+def _lint_text(text: str, *, rules_only: bool, model) -> list[Finding]:
+    if rules_only:
+        return lint_rules_only(text)
+    return lint_text(text, model)
+
+
+def _scan_files(
+    files: list[Path],
+    *,
+    rules_only: bool,
+    model,
+    cwd: Path,
+) -> list[Finding]:
+    loaded: list[tuple[Path, str]] = []
+    errors: list[str] = []
+    for file_path in files:
+        try:
+            loaded.append((file_path, read_file(file_path)))
+        except OSError as error:
+            detail = str(error) or type(error).__name__
+            errors.append(detail)
+    if errors:
+        raise OSError("\n".join(f"error: {detail}" for detail in errors))
+    findings: list[Finding] = []
+    for file_path, text in loaded:
+        source = display_path(file_path, cwd=cwd)
+        for finding in _lint_text(text, rules_only=rules_only, model=model):
+            findings.append(replace(finding, path=source))
+    findings.sort(
+        key=lambda finding: (
+            finding.path or "",
+            finding.line_number,
+            finding.start,
+            finding.rule_id,
+        )
+    )
+    return findings
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -153,19 +227,35 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 return 2
-        text = read_input(args.path)
-        if args.rules_only:
-            findings = lint_rules_only(text)
+        paths = list(args.paths)
+        if "-" in paths and len(paths) > 1:
+            print("error: stdin (-) cannot be combined with file paths", file=sys.stderr)
+            return 2
+        model = None if args.rules_only else classifier.load_model()
+        if not paths or paths == ["-"]:
+            findings = _lint_text(
+                read_input("-"), rules_only=args.rules_only, model=model
+            )
         else:
-            model = classifier.load_model()
-            findings = lint_text(text, model)
+            cwd = Path.cwd()
+            files = expand_paths(
+                paths,
+                include=args.include,
+                exclude=args.exclude,
+                cwd=cwd,
+            )
+            findings = _scan_files(
+                files, rules_only=args.rules_only, model=model, cwd=cwd
+            )
         for finding in findings:
             print(format_finding(finding))
         if findings:
             sys.stdout.flush()
     except Exception as error:
         detail = str(error) or type(error).__name__
-        print(f"error: {detail}", file=sys.stderr)
+        if not detail.startswith("error:"):
+            detail = f"error: {detail}"
+        print(detail, file=sys.stderr)
         return 2
     return 1 if findings else 0
 

@@ -63,10 +63,10 @@ jobs:
             echo "Expected exit 1 on requirements-sample.txt, got ${status}."
             exit 1
           fi
-          diff -u - <(cut -d: -f1-4 "${tmp_out}" | tr -d '\r') <<'EOF'
-          1:28:35:RL001
-          2:22:35:RL001
-          3:31:35:RL002
-          4:40:51:RL003
+          diff -u - <(cut -d: -f1-5 "${tmp_out}" | tr -d '\r') <<'EOF'
+          requirements-sample.txt:1:28:35:RL001
+          requirements-sample.txt:2:22:35:RL001
+          requirements-sample.txt:3:31:35:RL002
+          requirements-sample.txt:4:40:51:RL003
           EOF
           echo "Vague sample produced expected findings (exit 1)."
