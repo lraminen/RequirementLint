@@ -98,6 +98,8 @@ Text inside paired straight or curly double quotes is treated as a label and is 
 python -m unittest discover -s tests -v
 ```
 
-## Attribution
+## Thanks
 
-Based on [RequirementLint](https://github.com/VinitKumarGupta/RequirementLint) by Vinit Kumar Gupta.
+Thanks to Vinit Kumar Gupta for the original RequirementLint. This copy exists so we can push CI, Python 3.12–3.15 pins, and the offline CLI and GitHub Actions work to an independent GitHub repo, without changing the original project.
+
+https://github.com/VinitKumarGupta/RequirementLint
