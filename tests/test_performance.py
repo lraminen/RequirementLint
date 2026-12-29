@@ -91,7 +91,9 @@ class PerformanceCriteriaTests(unittest.TestCase):
     def test_attached_upper_time_limits_suppress_the_warning(self):
         for bound in (
             "within 2 seconds", "under 200 ms", "at most 100 milliseconds",
-            "no more than 1 s", "<= 50 ms", "≤ 50 ms", "within 0.5 seconds", "under 100ms",
+            "no more than 1 s", "<= 50 ms", "< 50 ms", "≤ 50 ms",
+            "within 0.5 seconds", "under 100ms", "under 1,000 ms",
+            "under 500 microseconds",
         ):
             for text in (
                 f"The page must load fast {bound}.",
@@ -100,6 +102,18 @@ class PerformanceCriteriaTests(unittest.TestCase):
             ):
                 with self.subTest(text=text):
                     self.assertEqual(check_performance_criteria(Requirement(text, 1)), [])
+
+    def test_comma_microsecond_and_lt_time_limits_suppress_the_warning(self):
+        for text in (
+            "The service must have low latency under 1,000 ms.",
+            "The service must have low latency under 500 microseconds.",
+            "The service must have low latency < 100 ms.",
+            "The service must have low latency (<100 ms).",
+            "The page must load fast < 100 ms.",
+            "The page must load fast under 1,000 ms.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(check_performance_criteria(Requirement(text, 1)), [])
 
     def test_precise_counterparts_do_not_need_subjective_words(self):
         for text in (
@@ -156,6 +170,7 @@ class PerformanceCriteriaTests(unittest.TestCase):
             "The page should load fast within 200 users.",
             "The page should load fast after 2 seconds.",
             "Latency should be low, at least 100 ms.",
+            "The service must have low latency under 1,000 users.",
         ):
             with self.subTest(text=text):
                 self.assertEqual(len(check_performance_criteria(Requirement(text, 1))), 1)

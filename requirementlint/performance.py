@@ -21,7 +21,7 @@ _ACTION_FAST = re.compile(
     + r"(?P<phrase>(?:very[ \t]+)?fast)\b"
     # A following noun can make Fast a label or adjective, rather than the
     # speed of the action: for example, "load the Fast preset".
-    + r"(?=[ \t]*(?:$|[.,;:!?()\r\n—–-]|<=|≤|"
+    + r"(?=[ \t]*(?:$|[.,;:!?()\r\n—–-]|<=|<|≤|"
     r"\b(?:within|under|below|at|no|less|in|for|after|and|or|but|while|when|with|without|"
     r"on|during|across|from|to|over|every|enough)\b))",
     re.IGNORECASE,
@@ -41,14 +41,14 @@ _LOW_METRIC_PHRASE = re.compile(
     re.IGNORECASE,
 )
 _TIME_LIMIT = (
-    r"\d+(?:\.\d+)?[ \t]*"
-    r"(?:milliseconds?|ms|seconds?|secs?|s|minutes?|mins?|min)\b"
+    r"\d+(?:,\d{3})*(?:\.\d+)?[ \t]*"
+    r"(?:milliseconds?|ms|microseconds?|µs|μs|seconds?|secs?|s|minutes?|mins?|min)\b"
 )
 _ATTACHED_UPPER_BOUND = re.compile(
     r"[ \t]*(?:[,:—–-][ \t]*|\([ \t]*)?"
     r"(?:in[ \t]+)?"
     r"(?:within|under|below|at[ \t]+most|no[ \t]+more[ \t]+than|"
-    r"less[ \t]+than|<=|≤)[ \t]*"
+    r"less[ \t]+than|<=|<|≤)[ \t]*"
     + _TIME_LIMIT,
     re.IGNORECASE,
 )
